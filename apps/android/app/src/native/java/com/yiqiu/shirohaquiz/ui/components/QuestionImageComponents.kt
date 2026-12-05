@@ -112,30 +112,19 @@ private fun QuestionImagePreview(
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val availableWidth = maxWidth
-                    val ratio = if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height else 1f
-                    val desiredHeight = availableWidth / ratio
-                    if (desiredHeight <= maxPreviewHeight) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = image.sourceName.ifBlank { "题目图片" },
-                            modifier = Modifier
-                                .width(availableWidth)
-                                .height(desiredHeight)
-                                .shirohaNoRippleClickable { expanded = true },
-                            contentScale = ContentScale.FillBounds
-                        )
-                    } else {
-                        val cappedWidth = maxPreviewHeight * ratio
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = image.sourceName.ifBlank { "题目图片" },
-                            modifier = Modifier
-                                .width(cappedWidth)
-                                .height(maxPreviewHeight)
-                                .shirohaNoRippleClickable { expanded = true },
-                            contentScale = ContentScale.FillBounds
-                        )
-                    }
+                    val maxPreviewHeightPx = with(LocalDensity.current) { maxPreviewHeight.toPx() }
+                    val (displayWidth, displayHeight) = computeImageSize(
+                        availableWidth, bitmap.width, bitmap.height, maxPreviewHeightPx
+                    )
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = image.sourceName.ifBlank { "题目图片" },
+                        modifier = Modifier
+                            .width(displayWidth)
+                            .height(displayHeight)
+                            .shirohaNoRippleClickable { expanded = true },
+                        contentScale = ContentScale.Fit
+                    )
                 }
             }
 
@@ -228,4 +217,16 @@ private fun Bitmap.trimWhiteBorders(): Bitmap? {
     if (cropW <= 0 || cropH <= 0) return null
     if ((w - cropW).toFloat() / w <= 0.10f && (h - cropH).toFloat() / h <= 0.10f) return null
     return runCatching { Bitmap.createBitmap(this, cropLeft, cropTop, cropW, cropH) }.getOrNull()
+}
+
+/** 按容器宽度自适应：宽度 = 容器宽度，高度按原图比例，上限 maxPreviewHeight（像素）。返回 (width, height)。 */
+internal fun computeImageSize(
+    availableWidth: Float,
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    maxPreviewHeight: Float
+): Pair<Float, Float> {
+    val ratio = if (bitmapHeight > 0) bitmapWidth.toFloat() / bitmapHeight else 1f
+    val desiredHeight = availableWidth / ratio
+    return Pair(availableWidth, minOf(desiredHeight, maxPreviewHeight))
 }
