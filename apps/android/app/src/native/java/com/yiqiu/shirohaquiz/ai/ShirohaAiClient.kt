@@ -686,6 +686,9 @@ object ShirohaAiClient {
                         }
                         StreamState.WAITING_DONE -> {
                         }
+                        StreamState.IDLE, StreamState.DONE, StreamState.ERROR, StreamState.FAILED -> {
+                            // 这些状态下不应收到 delta，忽略或记录
+                        }
                     }
                 }
 
