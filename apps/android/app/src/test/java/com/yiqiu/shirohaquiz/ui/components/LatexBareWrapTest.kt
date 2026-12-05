@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ui.components
 
+import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
