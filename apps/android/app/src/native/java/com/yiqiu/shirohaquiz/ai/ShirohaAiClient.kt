@@ -1197,6 +1197,7 @@ object ShirohaAiClient {
                     when (clean[i]) {
                         '{' -> { depth++; lastOpen = i }
                         '}' -> depth--
+                        else -> {}
                     }
                     if (depth == 0) {
                         lastExtractStep = 3
