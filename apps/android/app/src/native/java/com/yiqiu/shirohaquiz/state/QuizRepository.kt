@@ -2306,7 +2306,7 @@ private var appContext: Context? = null
             while (keys.hasNext()) {
                 val qid = keys.next()
                 val entry = sessionObj.getJSONObject(qid)
-                val answers = entry.getJSONArray("a").toList().map { it.toString() }
+                val answers = entry.getJSONArray("a").toList().map { it?.toString() ?: "" }
                 val submitted = entry.getBoolean("s")
                 result[qid] = Pair(answers, submitted)
             }
@@ -8069,12 +8069,45 @@ private var appContext: Context? = null
 
     private fun parseQuestionsArray(array: JSONArray?): List<Question> {
         if (array == null) return emptyList()
-        return buildList {
+        val questions = buildList {
             for (i in 0 until array.length()) {
                 val questionJson = array.optJSONObject(i) ?: continue
                 add(parseQuestion(questionJson))
             }
         }
+        return dedupeQuestions(questions)
+    }
+
+    /** 按题干+选项去重：归一化题干(去空白/LaTeX) + 选项文本拼接做 key，仅保留首次出现 */
+    private fun dedupeQuestions(questions: List<Question>): List<Question> {
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<Question>()
+        var dropped = 0
+        for (q in questions) {
+            val key = deduplicationKey(q)
+            if (key.isNotBlank() && seen.add(key)) {
+                result.add(q)
+            } else {
+                dropped++
+            }
+        }
+        if (dropped > 0) {
+            println("[QuizRepository] dedupeQuestions: dropped $dropped duplicate(s), ${questions.size} -> ${result.size}")
+        }
+        return result
+    }
+
+    private fun deduplicationKey(q: Question): String {
+        // 题干：去空白、去 LaTeX 命令、统一换行
+        val stem = q.question
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\\\\[a-zA-Z]+\\{?[^}]*\\}?"), "") // 粗略去 LaTeX 命令
+            .trim()
+        // 选项：按 key 排序拼接
+        val opts = q.options
+            .sortedBy { it.key }
+            .joinToString("|") { it.text.trim() }
+        return "$stem||$opts"
     }
 
     private fun optionKeyForIndex(index: Int): String {
