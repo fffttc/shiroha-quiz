@@ -79,22 +79,59 @@ class ShirohaAiClientTest {
     @Test
     fun `streaming delta accumulates and structured block parsed`() {
         val sseChunks = listOf(
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"首先\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"根据\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"题干\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"分析如下:\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\n<<<JSON>>>\n\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"questionId\\\":\\\"q_test_001\\\"\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"suggestedAnswer\\\":\\\"A\\\""}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"matchesLocalAnswer\\\":true\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"analysis\\\":\\\"A. 选项A：对＋理由\\\\nB. 选项B：错＋理由\\\"\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"confidence\\\":\\\"HIGH\\\""}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"needsReview\\\":false\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"warning\\\":\\\"\\\""}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"options\\\":[\\\"A\\\",\\\"B\\\",\\\"C\\\",\\\"D\\\"]\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"}\\n<<<END>>>\n\"}}]}\n\n",
-            "data: [DONE]\n\n"
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"role":"assistant","content":null}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"首先"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"根据"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"题干"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"分析如下:"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"
+<<<JSON>>>
+"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"{"questionId":"q_test_001"}"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""suggestedAnswer":"A""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""matchesLocalAnswer":true""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""analysis":"A. 选项A：对＋理由
+B. 选项B：错＋理由""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""confidence":"HIGH""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""needsReview":false""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""warning":""}}"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""options":["A","B","C","D"]""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"
+<<<END>>>
+"}}]}
+
+""",
+            """data: [DONE]
+
+""",
         )
         enqueueStreamingResponse(*sseChunks.toTypedArray())
 
@@ -203,11 +240,24 @@ class ShirohaAiClientTest {
     @Test
     fun `half package marker split across chunks`() {
         val sseChunks = listOf(
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"正文内容\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"<<<JSO\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"N>>>\\n{\\\"questionId\\\":\\\"q_001\\\"\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"suggestedAnswer\\\":\\\"C\\\"}\n<<<END>>>\n\"}}]}\n\n",
-            "data: [DONE]\n\n"
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"正文内容"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"<<<JSO"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"N>>>
+{"questionId":"q_001""}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""suggestedAnswer":"C"}
+<<<END>>>
+"}}]}
+
+""",
+            """data: [DONE]
+
+""",
         )
         enqueueStreamingResponse(*sseChunks.toTypedArray())
 
@@ -231,10 +281,21 @@ class ShirohaAiClientTest {
     @Test
     fun `plain text contains marker characters`() {
         val sseChunks = listOf(
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"教学示例：<<<JSON>>> 不要用\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" 真实标记 <<<JSON>>>\n{\"questionId\":\"q_002\"\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"suggestedAnswer\\\":\\\"D\\\"}\n<<<END>>>\n\"}}]}\n\n",
-            "data: [DONE]\n\n"
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":"教学示例：<<<JSON>>> 不要用"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":" 真实标记 <<<JSON>>>
+{"questionId":"q_002"}"}}]}
+
+""",
+            """data: {"id":"cmpl-1","choices":[{"index":0,"delta":{"content":""suggestedAnswer":"D"}
+<<<END>>>
+"}}]}
+
+""",
+            """data: [DONE]
+
+""",
         )
         enqueueStreamingResponse(*sseChunks.toTypedArray())
 
