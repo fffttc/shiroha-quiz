@@ -451,7 +451,7 @@ object QuizRepository {
         private set
     var aiSingleQuestionAnalysisEnabled by mutableStateOf(false)
         private set
-    var aiStreamEnabled by mutableStateOf(false)
+    var aiStreamEnabled by mutableStateOf(true)
         private set
     var aiMissingAnswerReferenceEnabled by mutableStateOf(false)
         private set
@@ -892,7 +892,7 @@ private var appContext: Context? = null
         aiReviewEnabled = prefs.getBoolean(KEY_AI_REVIEW_ENABLED, false)
         aiAnalysisEnabled = prefs.getBoolean(KEY_AI_ANALYSIS_ENABLED, false)
         aiSingleQuestionAnalysisEnabled = prefs.getBoolean(KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED, false)
-        aiStreamEnabled = prefs.getBoolean(KEY_AI_STREAM_ENABLED, false)
+        aiStreamEnabled = prefs.getBoolean(KEY_AI_STREAM_ENABLED, true)
         aiMissingAnswerReferenceEnabled = prefs.getBoolean(KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED, false)
         aiOnlyAnomaly = prefs.getBoolean(KEY_AI_ONLY_ANOMALY, true)
         aiRequireConfirm = prefs.getBoolean(KEY_AI_REQUIRE_CONFIRM, true)
