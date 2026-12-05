@@ -25,7 +25,10 @@ class ShirohaAiClientTest {
     fun setUp() {
         mockServer = MockWebServer()
         mockServer.start()
-        QuizRepository.setAiStreamEnabled(RuntimeEnvironment.getApplication(), true)
+        val ctx = RuntimeEnvironment.getApplication()
+        QuizRepository.setAiStreamEnabled(ctx, true)
+        // 验证流式模式已启用
+        assertTrue("流式模式应已启用", QuizRepository.aiStreamEnabled)
     }
 
     @After
