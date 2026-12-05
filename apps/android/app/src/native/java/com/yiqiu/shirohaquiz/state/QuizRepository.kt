@@ -2279,7 +2279,7 @@ private var appContext: Context? = null
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
-        val root = if (existing.isNotBlank()) {
+        val root = if (existing != null && existing.isNotBlank()) {
             try { JSONObject(existing) } catch (e: Exception) { JSONObject() }
         } else { JSONObject() }
         val sessionObj = if (root.has(sessionKey) && root.get(sessionKey) is JSONObject) {
@@ -2296,7 +2296,7 @@ private var appContext: Context? = null
         val context = appContext ?: return emptyMap()
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
-        if (existing.isBlank()) return emptyMap()
+        if (existing == null || existing.isBlank()) return emptyMap()
         return try {
             val root = JSONObject(existing)
             if (!root.has(sessionKey)) return emptyMap()
@@ -2321,7 +2321,7 @@ private var appContext: Context? = null
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
-        if (existing.isBlank()) return
+        if (existing == null || existing.isBlank()) return
         try {
             val root = JSONObject(existing)
             root.remove(sessionKey)
