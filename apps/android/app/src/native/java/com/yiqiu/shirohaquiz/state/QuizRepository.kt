@@ -227,6 +227,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_RECITE_MODE_ENABLED = "practice_recite_mode_enabled"
     private const val KEY_PRACTICE_SLASH_ENABLED = "practice_slash_enabled"
     private const val KEY_PRACTICE_QUICK_EDIT_ENABLED = "practice_quick_edit_enabled"
+    private const val KEY_PRACTICE_ANSWERS = "practice_answers"
     private const val KEY_PRACTICE_OPTION_SHUFFLE_ENABLED = "practice_option_shuffle_enabled"
     private const val KEY_PRACTICE_PREFER_UNSEEN_ENABLED = "practice_prefer_unseen_enabled"
     private const val KEY_SCREEN_READER_ASSIST_ENABLED = "screen_reader_assist_enabled"
@@ -2266,6 +2267,68 @@ private var appContext: Context? = null
         appContext = context.applicationContext
         practiceInlineAnswerSettingsEnabled = enabled
         persist()
+    }
+
+    /** 持久化单题答题选项与提交状态到 prefs（合并到现有 JSON）。 */
+    fun savePracticeAnswer(
+        sessionKey: String,
+        questionId: String,
+        answers: List<String>,
+        submitted: Boolean
+    ) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        val root = if (existing.isNotBlank()) {
+            try { JSONObject(existing) } catch (e: Exception) { JSONObject() }
+        } else { JSONObject() }
+        val sessionObj = if (root.has(sessionKey) && root.get(sessionKey) is JSONObject) {
+            root.getJSONObject(sessionKey)
+        } else {
+            JSONObject().also { root.put(sessionKey, it) }
+        }
+        sessionObj.put(questionId, JSONObject(mapOf("a" to JSONArray(answers), "s" to submitted)))
+        prefs.edit().putString(KEY_PRACTICE_ANSWERS, root.toString()).apply()
+    }
+
+    /** 加载某会话的全部答题记录：{ questionId -> (answers, submitted) }。 */
+    fun loadPracticeAnswers(sessionKey: String): Map<String, Pair<List<String>, Boolean>> {
+        val context = appContext ?: return emptyMap()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        if (existing.isBlank()) return emptyMap()
+        return try {
+            val root = JSONObject(existing)
+            if (!root.has(sessionKey)) return emptyMap()
+            val sessionObj = root.getJSONObject(sessionKey)
+            val result = mutableMapOf<String, Pair<List<String>, Boolean>>()
+            val keys = sessionObj.keys()
+            while (keys.hasNext()) {
+                val qid = keys.next()
+                val entry = sessionObj.getJSONObject(qid)
+                val answers = entry.getJSONArray("a").toList().map { it.toString() }
+                val submitted = entry.getBoolean("s")
+                result[qid] = Pair(answers, submitted)
+            }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** 清除某会话的全部答题记录（用于“从头开始”）。 */
+    fun clearPracticeAnswers(sessionKey: String) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        if (existing.isBlank()) return
+        try {
+            val root = JSONObject(existing)
+            root.remove(sessionKey)
+            prefs.edit().putString(KEY_PRACTICE_ANSWERS, root.toString()).apply()
+        } catch (e: Exception) {
+            // 解析失败则静默忽略
+        }
     }
 
     fun setPracticeReciteModeEnabled(context: Context, enabled: Boolean) {
