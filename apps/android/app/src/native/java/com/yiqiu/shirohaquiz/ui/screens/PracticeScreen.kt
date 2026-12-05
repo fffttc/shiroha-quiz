@@ -454,6 +454,7 @@ private fun PracticeSetupPanel(
     onSelectBatchGroupSize: (Int, String) -> Unit,
     onStartPractice: () -> Unit
 ) {
+    val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
     val selectedAvailable = availableCounts.entries.sumOf { (type, count) -> if (type in selectedTypes) count else 0 }
     var showCustomCountDialog by remember { mutableStateOf(false) }
     var customQuestionCountText by remember(selectedAvailable) {

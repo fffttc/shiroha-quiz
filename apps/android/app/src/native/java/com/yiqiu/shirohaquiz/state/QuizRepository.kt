@@ -2283,6 +2283,7 @@ private var appContext: Context? = null
         val root = if (existing != null && existing.isNotBlank()) {
             try { JSONObject(existing) } catch (e: Exception) { JSONObject() }
         } else { JSONObject() }
+        // existing is already checked for null/blank above
         val sessionObj = if (root.has(sessionKey) && root.get(sessionKey) is JSONObject) {
             root.getJSONObject(sessionKey)
         } else {
@@ -2298,6 +2299,7 @@ private var appContext: Context? = null
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
         if (existing == null || existing.isBlank()) return emptyMap()
+        // existing is non-null here
         return try {
             val root = JSONObject(existing)
             if (!root.has(sessionKey)) return emptyMap()
@@ -2307,7 +2309,12 @@ private var appContext: Context? = null
             while (keys.hasNext()) {
                 val qid = keys.next()
                 val entry = sessionObj.getJSONObject(qid)
-                val answers = entry.getJSONArray("a").toList().map { it?.toString() ?: "" }
+                val answersArray = entry.getJSONArray("a")
+                val answers = mutableListOf<String>()
+                for (i in 0 until answersArray.length()) {
+                    val item = answersArray.opt(i)
+                    if (item != null) answers.add(item.toString())
+                }
                 val submitted = entry.getBoolean("s")
                 result[qid] = Pair(answers, submitted)
             }
@@ -2322,7 +2329,7 @@ private var appContext: Context? = null
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
-        if (existing == null || existing.isBlank()) return
+        if (existing == null || existing.isNullOrBlank()) return
         try {
             val root = JSONObject(existing)
             root.remove(sessionKey)
