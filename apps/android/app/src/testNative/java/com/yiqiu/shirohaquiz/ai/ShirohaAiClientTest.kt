@@ -272,43 +272,4 @@ class ShirohaAiClientTest {
         assertEquals("降级后的解析内容", result.analysis)
     }
 
-    private fun buildQuestion(): Question {
-        return Question(
-            id = "q_test_001",
-            number = "1",
-            type = QuestionType.SINGLE,
-            question = "测试题干：某药物的作用机制是？",
-            options = listOf(
-                Option("A", "选项A"),
-                Option("B", "选项B"),
-                Option("C", "选项C"),
-                Option("D", "选项D")
-            ),
-            answer = listOf("A"),
-            analysis = "",
-            category = "测试分类",
-            subject = "药理学",
-            grade = "研究生",
-            difficulty = "中等",
-            knowledgePoints = listOf("受体"),
-            tags = listOf(),
-            source = "测试来源"
-        )
-    }
-
-    private fun enqueueStreamingResponse(vararg chunks: String) {
-        val response = MockResponse()
-        chunks.forEach { chunk ->
-            response.addChunk(chunk)
-        }
-        response.addHeader("Content-Type", "text/event-stream")
-        mockServer.enqueue(response)
-    }
-
-    private fun enqueueNonStreamingResponse(json: String) {
-        val response = MockResponse()
-            .setBody(json)
-            .addHeader("Content-Type", "application/json")
-        mockServer.enqueue(response)
-    }
 }

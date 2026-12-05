@@ -80,7 +80,7 @@ android {
         compose = true
     }
 
-    sourceSets.getByName("testNative").java.srcDir("src/androidTestNative/java")
+    sourceSets.getByName("testNative").java.srcDir("src/testNative/java")
     testOptions.unitTests.isIncludeAndroidResources = true
 
     packaging {
