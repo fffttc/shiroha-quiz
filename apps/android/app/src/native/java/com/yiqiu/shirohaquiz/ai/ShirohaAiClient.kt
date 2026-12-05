@@ -16,6 +16,14 @@ import java.net.UnknownHostException
 import java.util.LinkedHashSet
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Request
+import okhttp3.Response
+import okio.BufferedSource
+
+// 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
+private enum class StreamState {
+    IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
+}
 
 private const val DEFAULT_AI_TIMEOUT_SECONDS = 120
 
@@ -537,27 +545,42 @@ object ShirohaAiClient {
         userPayload: String,
         timeoutSeconds: Int,
         maxTokens: Int? = null,
-        finishReasonOut: MutableList<String?>? = null
+        finishReasonOut: MutableList<String?>? = null,
+        enableStream: Boolean = false
     ): String {
         val endpoint = AiEndpointPolicy.endpoint(apiBaseUrl)
-        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000
-        val client = AiEndpointPolicy.client(endpoint, timeoutMillis.toLong())
+        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000L
+        val client = AiEndpointPolicy.client(endpoint, timeoutMillis)
 
+        val body = JSONObject()
+            .put("model", modelName.trim())
+            .put("temperature", 0.1)
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
+                    .put(JSONObject().put("role", "user").put("content", userPayload))
+            )
+        if (maxTokens != null) body.put("max_tokens", maxTokens)
+        if (enableStream) body.put("stream", true)
+
+        val request = AiEndpointPolicy.request(endpoint, apiKey)
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        if (!enableStream) {
+            return executeNonStream(client, request, finishReasonOut)
+        }
+
+        return executeStream(client, request, timeoutSeconds, finishReasonOut)
+    }
+
+    private fun executeNonStream(
+        client: okhttp3.OkHttpClient,
+        request: okhttp3.Request,
+        finishReasonOut: MutableList<String?>?
+    ): String {
         return try {
-            val body = JSONObject()
-                .put("model", modelName.trim())
-                .put("temperature", 0.1)
-                .put(
-                    "messages",
-                    JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
-                        .put(JSONObject().put("role", "user").put("content", userPayload))
-                )
-            if (maxTokens != null) body.put("max_tokens", maxTokens)
-
-            val request = AiEndpointPolicy.request(endpoint, apiKey)
-                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
             val (code, responseText) = client.newCall(request).execute().use {
                 it.code to it.body?.string().orEmpty()
             }
@@ -567,11 +590,10 @@ object ShirohaAiClient {
             }
 
             val response = JSONObject(responseText)
-            val choices = response.optJSONArray("choices") ?: JSONArray()
-            val first = choices.optJSONObject(0)
-                ?: throw IllegalStateException("AI 接口没有返回 choices，请检查模型名称或接口兼容性。")
-            val message = first.optJSONObject("message")
-            val content = message?.optString("content").orEmpty()
+            val choices = response.getJSONArray("choices")
+            val first = choices.getJSONObject(0)
+            val message = first.getJSONObject("message")
+            val content = message.optString("content").ifBlank { null } ?: ""
             finishReasonOut?.add(
                 first.optString("finish_reason").takeIf { it.isNotBlank() }
                     ?: message?.optString("finish_reason")?.takeIf { it.isNotBlank() }
@@ -583,7 +605,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("请求超时（当前 $timeoutSeconds s）。可在 AI 设置里调大超时，或换更快的模型。", error)
+            throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
@@ -591,6 +613,136 @@ object ShirohaAiClient {
         } catch (error: JSONException) {
             throw IllegalStateException("AI 接口返回格式无法解析，请确认接口是否兼容 OpenAI chat/completions。", error)
         }
+    }
+
+    private fun executeStream(
+        client: okhttp3.OkHttpClient,
+        request: okhttp3.Request,
+        timeoutSeconds: Int,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        var state = StreamState.STREAMING
+        var accumulatedText = StringBuilder()
+        var jsonBuffer = StringBuilder()
+        var lastDeltaTime = System.currentTimeMillis()
+        var fallbackTriggered = false
+        var abortCalled = false
+
+        val timeoutMs = 5000L
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.code !in 200..299) {
+                    throw IllegalStateException(formatHttpError(response.code, response.body?.string().orEmpty()))
+                }
+
+                val contentType = response.header("Content-Type") ?: ""
+                if (!contentType.startsWith("text/event-stream")) {
+                    return executeFallback(client, request, "响应非 SSE: $contentType", finishReasonOut)
+                }
+
+                val body = response.body ?: throw IllegalStateException("响应体为空")
+                val source = body.source()
+
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isBlank()) continue
+
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") {
+                        if (state == StreamState.WAITING_DONE) {
+                            state = StreamState.DONE
+                            break
+                        } else if (state == StreamState.JSON_BUFFERING) {
+                            state = StreamState.DONE
+                            break
+                        }
+                        continue
+                    }
+
+                    lastDeltaTime = System.currentTimeMillis()
+
+                    val sseJson = try { JSONObject(data) } catch (e: JSONException) { continue }
+                    val choices = sseJson.getJSONArray("choices")
+                    val first = choices.getJSONObject(0)
+                    val delta = first.getJSONObject("delta")
+                    val content = delta.optString("content").ifBlank { null } ?: continue
+
+                    when (state) {
+                        StreamState.STREAMING -> {
+                            if (content == "<<<JSON>>>") {
+                                state = StreamState.JSON_BUFFERING
+                                jsonBuffer.clear()
+                            } else {
+                                accumulatedText.append(content)
+                            }
+                        }
+                        StreamState.JSON_BUFFERING -> {
+                            jsonBuffer.append(content)
+                            if (content.contains("<<<END>>>")) {
+                                state = StreamState.WAITING_DONE
+                            }
+                        }
+                        StreamState.WAITING_DONE -> {
+                        }
+                    }
+                }
+
+                if (state == StreamState.DONE) {
+                    val jsonStr = jsonBuffer.toString().trim()
+                        .removePrefix("<<<JSON>>>")
+                        .removeSuffix("<<<END>>>")
+                        .trim()
+                    val jsonObj = try { JSONObject(jsonStr) } catch (e: JSONException) { null }
+                    if (jsonObj != null) {
+                        finishReasonOut?.add(jsonObj.optString("finish_reason").takeIf { it.isNotBlank() })
+                        return jsonObj.toString()
+                    }
+                    return accumulatedText.toString()
+                }
+
+                if (state != StreamState.DONE && !fallbackTriggered) {
+                    fallbackTriggered = true
+                    throw IllegalStateException("流式异常终止: state=$state, 触发降级")
+                }
+                return accumulatedText.toString()
+            }
+        } catch (error: IllegalStateException) {
+            if (error.message?.contains("流式异常") == true || error.message?.contains("触发降级") == true) {
+                if (!fallbackTriggered) {
+                    fallbackTriggered = true
+                    return executeFallback(client, request, error.message ?: "流式异常", finishReasonOut)
+                }
+            }
+            throw error
+        } catch (error: SocketTimeoutException) {
+            return executeFallback(client, request, "流式超时: ${error.message}", finishReasonOut)
+        } catch (error: IOException) {
+            return executeFallback(client, request, "流式 IO 错误: ${error.message}", finishReasonOut)
+        }
+    }
+
+    private fun executeFallback(
+        client: okhttp3.OkHttpClient,
+        originalRequest: okhttp3.Request,
+        reason: String,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        val originalBody = originalRequest.body?.let { body ->
+            val buffer = okio.Buffer()
+            body.writeTo(buffer)
+            buffer.readUtf8()
+        } ?: "{}"
+        val jsonBody = try { JSONObject(originalBody) } catch (e: JSONException) { JSONObject() }
+        jsonBody.remove("stream")
+        jsonBody.put("stream", false)
+
+        val fallbackRequest = originalRequest.newBuilder()
+            .post(jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        return executeNonStream(client, fallbackRequest, finishReasonOut)
     }
 
     private fun validateConfig(apiBaseUrl: String, apiKey: String, modelName: String) {
