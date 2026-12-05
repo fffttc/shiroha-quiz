@@ -113,15 +113,15 @@ private fun QuestionImagePreview(
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val availableWidth = maxWidth
                     val maxPreviewHeightPx = with(LocalDensity.current) { maxPreviewHeight.toPx() }
-                    val (displayWidth, displayHeight) = computeImageSize(
+                    val (displayWidthPx, displayHeightPx) = computeImageSize(
                         availableWidth, bitmap.width, bitmap.height, maxPreviewHeightPx
                     )
                     Image(
                         bitmap = bitmap,
                         contentDescription = image.sourceName.ifBlank { "题目图片" },
                         modifier = Modifier
-                            .width(displayWidth)
-                            .height(displayHeight)
+                            .width(with(LocalDensity.current) { displayWidthPx.toDp() })
+                            .height(with(LocalDensity.current) { displayHeightPx.toDp() })
                             .shirohaNoRippleClickable { expanded = true },
                         contentScale = ContentScale.Fit
                     )
