@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ai
 
+import android.content.Context
 import com.google.gson.Gson
 import com.squareup.okhttp3.mockwebserver.MockResponse
 import com.squareup.okhttp3.mockwebserver.MockWebServer
@@ -11,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.robolectric.RuntimeEnvironment
 import java.util.concurrent.TimeUnit
 
 class ShirohaAiClientTest {
@@ -97,7 +99,7 @@ class ShirohaAiClientTest {
         val knowledgeSnippets = listOf("相关知识片段")
 
         val result = client.analyzeSingleQuestion(
-            context = com.yiqiu.shirohaquiz.state.QuizRepository.getContextForTest(),
+            context = RuntimeEnvironment.getApplication(),
             apiBaseUrl = mockServer.url("/v1").toString(),
             apiKey = "test-key",
             modelName = "test-model",
