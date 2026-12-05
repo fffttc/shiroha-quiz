@@ -48,6 +48,7 @@ import java.util.Date
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlin.text.Regex
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
@@ -227,6 +228,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_RECITE_MODE_ENABLED = "practice_recite_mode_enabled"
     private const val KEY_PRACTICE_SLASH_ENABLED = "practice_slash_enabled"
     private const val KEY_PRACTICE_QUICK_EDIT_ENABLED = "practice_quick_edit_enabled"
+    private const val KEY_PRACTICE_ANSWERS = "practice_answers"
     private const val KEY_PRACTICE_OPTION_SHUFFLE_ENABLED = "practice_option_shuffle_enabled"
     private const val KEY_PRACTICE_PREFER_UNSEEN_ENABLED = "practice_prefer_unseen_enabled"
     private const val KEY_SCREEN_READER_ASSIST_ENABLED = "screen_reader_assist_enabled"
@@ -282,6 +284,7 @@ object QuizRepository {
     private const val KEY_AI_REVIEW_ENABLED = "ai_review_enabled"
     private const val KEY_AI_ANALYSIS_ENABLED = "ai_analysis_enabled"
     private const val KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED = "ai_single_question_analysis_enabled"
+    private const val KEY_AI_STREAM_ENABLED = "ai_stream_enabled"
     private const val KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED = "ai_missing_answer_reference_enabled"
     private const val KEY_AI_ONLY_ANOMALY = "ai_only_anomaly"
     private const val KEY_AI_REQUIRE_CONFIRM = "ai_require_confirm"
@@ -449,6 +452,8 @@ object QuizRepository {
     var aiAnalysisEnabled by mutableStateOf(false)
         private set
     var aiSingleQuestionAnalysisEnabled by mutableStateOf(false)
+        private set
+    var aiStreamEnabled by mutableStateOf(true)
         private set
     var aiMissingAnswerReferenceEnabled by mutableStateOf(false)
         private set
@@ -889,6 +894,7 @@ private var appContext: Context? = null
         aiReviewEnabled = prefs.getBoolean(KEY_AI_REVIEW_ENABLED, false)
         aiAnalysisEnabled = prefs.getBoolean(KEY_AI_ANALYSIS_ENABLED, false)
         aiSingleQuestionAnalysisEnabled = prefs.getBoolean(KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED, false)
+        aiStreamEnabled = prefs.getBoolean(KEY_AI_STREAM_ENABLED, true)
         aiMissingAnswerReferenceEnabled = prefs.getBoolean(KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED, false)
         aiOnlyAnomaly = prefs.getBoolean(KEY_AI_ONLY_ANOMALY, true)
         aiRequireConfirm = prefs.getBoolean(KEY_AI_REQUIRE_CONFIRM, true)
@@ -2264,6 +2270,75 @@ private var appContext: Context? = null
         persist()
     }
 
+    /** 持久化单题答题选项与提交状态到 prefs（合并到现有 JSON）。 */
+    fun savePracticeAnswer(
+        sessionKey: String,
+        questionId: String,
+        answers: List<String>,
+        submitted: Boolean
+    ) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        val root = if (existing != null && existing.isNotBlank()) {
+            try { JSONObject(existing) } catch (e: Exception) { JSONObject() }
+        } else { JSONObject() }
+        // existing is already checked for null/blank above
+        val sessionObj = if (root.has(sessionKey) && root.get(sessionKey) is JSONObject) {
+            root.getJSONObject(sessionKey)
+        } else {
+            JSONObject().also { root.put(sessionKey, it) }
+        }
+        sessionObj.put(questionId, JSONObject(mapOf("a" to JSONArray(answers), "s" to submitted)))
+        prefs.edit().putString(KEY_PRACTICE_ANSWERS, root.toString()).apply()
+    }
+
+    /** 加载某会话的全部答题记录：{ questionId -> (answers, submitted) }。 */
+    fun loadPracticeAnswers(sessionKey: String): Map<String, Pair<List<String>, Boolean>> {
+        val context = appContext ?: return emptyMap()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        if (existing == null || existing.isBlank()) return emptyMap()
+        // existing is non-null here
+        return try {
+            val root = JSONObject(existing)
+            if (!root.has(sessionKey)) return emptyMap()
+            val sessionObj = root.getJSONObject(sessionKey)
+            val result = mutableMapOf<String, Pair<List<String>, Boolean>>()
+            val keys = sessionObj.keys()
+            while (keys.hasNext()) {
+                val qid = keys.next()
+                val entry = sessionObj.getJSONObject(qid)
+                val answersArray = entry.getJSONArray("a")
+                val answers = mutableListOf<String>()
+                for (i in 0 until answersArray.length()) {
+                    val item = answersArray.opt(i)
+                    if (item != null) answers.add(item.toString())
+                }
+                val submitted = entry.getBoolean("s")
+                result[qid] = Pair(answers, submitted)
+            }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** 清除某会话的全部答题记录（用于“从头开始”）。 */
+    fun clearPracticeAnswers(sessionKey: String) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_PRACTICE_ANSWERS, null)
+        if (existing == null || existing.isNullOrBlank()) return
+        try {
+            val root = JSONObject(existing)
+            root.remove(sessionKey)
+            prefs.edit().putString(KEY_PRACTICE_ANSWERS, root.toString()).apply()
+        } catch (e: Exception) {
+            // 解析失败则静默忽略
+        }
+    }
+
     fun setPracticeReciteModeEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         practiceReciteModeEnabled = enabled
@@ -2663,6 +2738,12 @@ private var appContext: Context? = null
     fun setAiSingleQuestionAnalysisEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         aiSingleQuestionAnalysisEnabled = enabled
+        persist()
+    }
+
+    fun setAiStreamEnabled(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        aiStreamEnabled = enabled
         persist()
     }
 
@@ -7111,6 +7192,7 @@ private var appContext: Context? = null
             .putBoolean(KEY_AI_REVIEW_ENABLED, aiReviewEnabled)
             .putBoolean(KEY_AI_ANALYSIS_ENABLED, aiAnalysisEnabled)
             .putBoolean(KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED, aiSingleQuestionAnalysisEnabled)
+            .putBoolean(KEY_AI_STREAM_ENABLED, aiStreamEnabled)
             .putBoolean(KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED, aiMissingAnswerReferenceEnabled)
             .putBoolean(KEY_AI_ONLY_ANOMALY, aiOnlyAnomaly)
             .putBoolean(KEY_AI_REQUIRE_CONFIRM, aiRequireConfirm)
@@ -7995,12 +8077,45 @@ private var appContext: Context? = null
 
     private fun parseQuestionsArray(array: JSONArray?): List<Question> {
         if (array == null) return emptyList()
-        return buildList {
+        val questions = buildList {
             for (i in 0 until array.length()) {
                 val questionJson = array.optJSONObject(i) ?: continue
                 add(parseQuestion(questionJson))
             }
         }
+        return dedupeQuestions(questions)
+    }
+
+    /** 按题干+选项去重：归一化题干(去空白/LaTeX) + 选项文本拼接做 key，仅保留首次出现 */
+    private fun dedupeQuestions(questions: List<Question>): List<Question> {
+        val seen = mutableSetOf<String>()
+        val result = mutableListOf<Question>()
+        var dropped = 0
+        for (q in questions) {
+            val key = deduplicationKey(q)
+            if (key.isNotBlank() && seen.add(key)) {
+                result.add(q)
+            } else {
+                dropped++
+            }
+        }
+        if (dropped > 0) {
+            // println("[QuizRepository] dedupeQuestions: dropped $dropped duplicate(s), ${questions.size} -> ${result.size}")
+        }
+        return result
+    }
+
+    private fun deduplicationKey(q: Question): String {
+        // 题干：去空白、去 LaTeX 命令、统一换行
+        val stem = q.question
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex("\\\\[a-zA-Z]+\\{?[^}]*\\}?"), "") // 粗略去 LaTeX 命令
+            .trim()
+        // 选项：按 key 排序拼接
+        val opts = q.options
+            .sortedBy { it.key }
+            .joinToString("|") { it.text.trim() }
+        return "$stem||$opts"
     }
 
     private fun optionKeyForIndex(index: Int): String {

@@ -151,6 +151,17 @@ fun PracticeQuickEditScreen(
     val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
     val context = LocalContext.current
 
+    LaunchedEffect(currentSessionKey) {
+        val savedAnswers = QuizRepository.loadPracticeAnswers(currentSessionKey)
+        val questionId = QuizRepository.currentPracticeQuestion()?.id
+        if (questionId != null) {
+            savedAnswers[questionId]?.let { (answers, submitted) ->
+                QuizRepository.practiceDraftAnswers[currentSessionKey] = answers
+                QuizRepository.selectedAnswer = answers
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .verticalScroll(rememberScrollState())
@@ -443,6 +454,7 @@ private fun PracticeSetupPanel(
     onSelectBatchGroupSize: (Int, String) -> Unit,
     onStartPractice: () -> Unit
 ) {
+    val currentSessionKey = QuizRepository.currentPracticeSessionKey().orEmpty()
     val selectedAvailable = availableCounts.entries.sumOf { (type, count) -> if (type in selectedTypes) count else 0 }
     var showCustomCountDialog by remember { mutableStateOf(false) }
     var customQuestionCountText by remember(selectedAvailable) {
@@ -552,7 +564,10 @@ private fun PracticeSetupPanel(
                         .weight(1f)
                         .height(44.dp),
                     fillWidthContent = true,
-                    onClick = { onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_FIRST) }
+                    onClick = {
+                        QuizRepository.clearPracticeAnswers(currentSessionKey)
+                        onSelectSequentialStartMode(QuizRepository.SEQUENTIAL_START_FIRST)
+                    }
                 )
                 ActionPillButton(
                     icon = Icons.Rounded.EditNote,
@@ -2998,6 +3013,12 @@ fun PracticeScreen(
                 temporaryReferenceAnswer = temporaryAnswer,
                 temporaryReferenceAnswerText = temporaryAnswerText
             )
+            QuizRepository.savePracticeAnswer(
+                sessionKey = currentSessionKey,
+                questionId = question.id,
+                answers = QuizRepository.selectedAnswer,
+                submitted = true
+            )
             if (submitted != null) {
                 if (wasResolvingUnsubmitted) {
                     if (QuizRepository.practiceUnsubmittedQuestionIndexes().isEmpty()) {
@@ -3573,6 +3594,12 @@ fun PracticeScreen(
                                     QuizRepository.toggleAnswer(
                                         key = option.originalKey,
                                         multiple = question.type == QuestionType.MULTIPLE
+                                    )
+                                    QuizRepository.savePracticeAnswer(
+                                        sessionKey = currentSessionKey,
+                                        questionId = question.id,
+                                        answers = QuizRepository.selectedAnswer,
+                                        submitted = false
                                     )
                                     if (shouldAutoSubmitInstant) {
                                         submitCurrentPracticeQuestion()
