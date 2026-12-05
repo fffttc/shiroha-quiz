@@ -26,6 +26,11 @@ import kotlin.coroutines.suspendCoroutine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
+enum class StreamState {
+    IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
+}
+
 private const val DEFAULT_AI_TIMEOUT_SECONDS = 120
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
@@ -627,11 +632,6 @@ object ShirohaAiClient {
         timeoutSeconds: Int,
         finishReasonOut: MutableList<String?>?
     ): String {
-        // 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
-        enum class StreamState {
-            IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
-        }
-
         var state = StreamState.IDLE
         var accumulatedText = StringBuilder()
         var jsonBuffer = StringBuilder()
@@ -660,7 +660,7 @@ object ShirohaAiClient {
 
                 // 滑动缓冲：按行读取 SSE 事件
                 while (true) {
-                    val line = source.readUtf8LineOrNull() ?: break
+                    val line = source.readUtf8Line() ?: break
                     if (line.isBlank()) continue
 
                     if (!line.startsWith("data:")) continue
@@ -681,9 +681,9 @@ object ShirohaAiClient {
 
                     // 解析 SSE data JSON
                     val sseJson = try { JSONObject(data) } catch (e: JSONException) { continue }
-                    val choices = sseJson.optJSONArray("choices") ?: continue
-                    val first = choices.optJSONObject(0) ?: continue
-                    val delta = first.optJSONObject("delta") ?: continue
+                    val choices = sseJson.getJSONArray("choices")
+                    val first = choices.getJSONObject(0)
+                    val delta = first.getJSONObject("delta")
                     val content = delta.optString("content").ifBlank { null } ?: continue
 
                     when (state) {
