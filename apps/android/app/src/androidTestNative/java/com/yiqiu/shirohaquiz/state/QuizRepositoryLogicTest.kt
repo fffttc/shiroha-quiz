@@ -111,4 +111,22 @@ class QuizRepositoryLogicTest {
         val result = QuizRepository.filterAnswerSheetWrongOnly(entries)
         assertEquals(listOf(1, 3), result.map { it.number })
     }
+
+    @Test
+    fun `sortByTypeRank B型题单独成组在单选与多选之间`() {
+        val single = Question(id = "q1", number = "1", type = QuestionType.SINGLE, question = "普通单选题干", options = emptyList(), answer = listOf("A"))
+        val bType = Question(id = "q2", number = "2", type = QuestionType.SINGLE, question = "（1~4题共用备选答案）B型题干", options = emptyList(), answer = listOf("A"))
+        val multi = Question(id = "q3", number = "3", type = QuestionType.MULTIPLE, question = "多选题干", options = emptyList(), answer = listOf("A", "B"))
+
+        val input = listOf(multi, single, bType)
+        val sorted = QuizRepository.sortByTypeRank(input) { it }
+
+        assertEquals(QuestionType.SINGLE, sorted[0].type)
+        assertEquals("q1", sorted[0].id)
+        assertEquals(QuestionType.SINGLE, sorted[1].type)
+        assertEquals("q2", sorted[1].id)
+        assertTrue(sorted[1].question.contains("共用备选答案"))
+        assertEquals(QuestionType.MULTIPLE, sorted[2].type)
+        assertEquals("q3", sorted[2].id)
+    }
 }
