@@ -1,6 +1,6 @@
 package com.yiqiu.shirohaquiz.ui.components
 
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
