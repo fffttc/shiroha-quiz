@@ -111,17 +111,17 @@ private fun QuestionImagePreview(
                 }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val availableWidth = maxWidth
-                    val maxPreviewHeightPx = with(LocalDensity.current) { maxPreviewHeight.toPx() }
-                    val (displayWidthPx, displayHeightPx) = computeImageSize(
-                        availableWidth, bitmap.width, bitmap.height, maxPreviewHeightPx
+                    val availableWidthDp = maxWidth
+                    val maxPreviewHeightDp = maxPreviewHeight.value
+                    val (displayWidthDp, displayHeightDp) = computeImageSize(
+                        availableWidthDp, bitmap.width, bitmap.height, maxPreviewHeightDp
                     )
                     Image(
                         bitmap = bitmap,
                         contentDescription = image.sourceName.ifBlank { "题目图片" },
                         modifier = Modifier
-                            .width(with(LocalDensity.current) { displayWidthPx.toDp() })
-                            .height(with(LocalDensity.current) { displayHeightPx.toDp() })
+                            .width(displayWidthDp.dp)
+                            .height(displayHeightDp.dp)
                             .shirohaNoRippleClickable { expanded = true },
                         contentScale = ContentScale.Fit
                     )
@@ -219,14 +219,14 @@ private fun Bitmap.trimWhiteBorders(): Bitmap? {
     return runCatching { Bitmap.createBitmap(this, cropLeft, cropTop, cropW, cropH) }.getOrNull()
 }
 
-/** 按容器宽度自适应：宽度 = 容器宽度，高度按原图比例，上限 maxPreviewHeight（像素）。返回 (width, height)。 */
+/** 按容器宽度自适应：宽度 = 容器宽度(dp)，高度按原图比例，上限 maxPreviewHeight(dp)。返回 (widthDp, heightDp)。 */
 internal fun computeImageSize(
-    availableWidth: Float,
+    availableWidthDp: Float,
     bitmapWidth: Int,
     bitmapHeight: Int,
-    maxPreviewHeight: Float
+    maxPreviewHeightDp: Float
 ): Pair<Float, Float> {
     val ratio = if (bitmapHeight > 0) bitmapWidth.toFloat() / bitmapHeight else 1f
-    val desiredHeight = availableWidth / ratio
-    return Pair(availableWidth, minOf(desiredHeight, maxPreviewHeight))
+    val desiredHeightDp = availableWidthDp / ratio
+    return Pair(availableWidthDp, minOf(desiredHeightDp, maxPreviewHeightDp))
 }
