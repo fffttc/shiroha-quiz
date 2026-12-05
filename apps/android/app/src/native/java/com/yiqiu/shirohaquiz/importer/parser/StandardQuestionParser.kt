@@ -167,7 +167,8 @@ object StandardQuestionParser {
             blankAnswers = multiBlank.blankAnswers,
             analysis = analysisLines.joinToString("\n").trim(),
             category = block.category,
-            warnings = multiBlank.warnings
+            warnings = multiBlank.warnings,
+            sharedGroup = block.sharedGroup
         )
     }
 

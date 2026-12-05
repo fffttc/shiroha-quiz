@@ -9,7 +9,8 @@ data class QuestionBlock(
     val category: String = "",
     val forcedType: QuestionType? = null,
     val sequence: Int = 0,
-    val numberGenerated: Boolean = false
+    val numberGenerated: Boolean = false,
+    val sharedGroup: String? = null
 )
 
 object QuestionBlockSplitter {
@@ -93,6 +94,7 @@ object QuestionBlockSplitter {
         var currentNumber: String? = null
         var currentLines = mutableListOf<String>()
         var currentCategory = category
+        var currentSharedGroup: String? = null
         var currentSectionForcedType = forcedType
         var currentForcedType = forcedType
         var currentNumberGenerated = false
@@ -112,7 +114,8 @@ object QuestionBlockSplitter {
                     category = currentCategory,
                     forcedType = currentForcedType,
                     sequence = sequence++,
-                    numberGenerated = currentNumberGenerated
+                    numberGenerated = currentNumberGenerated,
+                    sharedGroup = currentSharedGroup
                 )
                 if (!currentNumberGenerated) {
                     number.substringBefore('-').toIntOrNull()?.let { lastCompletedExplicitNumber = it }
@@ -187,6 +190,7 @@ object QuestionBlockSplitter {
                 }
                 flush()
                 currentCategory = section.title.ifBlank { category }
+                currentSharedGroup = section.sharedGroup
                 currentSectionForcedType = section.forcedType ?: forcedType
                 currentForcedType = currentSectionForcedType
                 skippingGlobalAnswerSection = false

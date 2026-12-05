@@ -5,7 +5,8 @@ import com.yiqiu.shirohaquiz.importer.model.QuestionType
 data class SectionInfo(
     val title: String,
     val forcedType: QuestionType? = null,
-    val isAnswerSection: Boolean = false
+    val isAnswerSection: Boolean = false,
+    val sharedGroup: String? = null
 )
 
 object SectionTitleParser {
@@ -34,17 +35,21 @@ object SectionTitleParser {
         """(?:[?？]|(?:下列|以下|哪[一项种个]|哪个|哪种|哪项|不正确|不属于|正确|错误|属于|包括|主要|应当|应该|可以|能够|能否|是否|为什么|如何))"""
     )
 
+    private val B_GROUP_REGEX = Regex("[（(]\\s*(\\d+)\\s*[-–~]\\s*(\\d+)\\s*题共用备选答案\\s*[）)]")
+
     fun parse(rawLine: String): SectionInfo? {
         val title = rawLine.trim()
         if (title.isBlank()) return null
         if (title.length > 60) return null
 
-        if (isExactAnswerSectionTitle(title)) return SectionInfo(title = title, isAnswerSection = true)
+        val bGroup = B_GROUP_REGEX.find(rawLine)?.let { "${it.groupValues[1]}-${it.groupValues[2]}" }
+
+        if (isExactAnswerSectionTitle(title)) return SectionInfo(title = title, isAnswerSection = true, sharedGroup = bGroup)
         if (looksLikeNumberedQuestionStemLine(title)) return null
-        if (genericSectionHeadingRegex.matches(title)) return SectionInfo(title = title)
+        if (genericSectionHeadingRegex.matches(title)) return SectionInfo(title = title, sharedGroup = bGroup)
         if (isInlineAnalysisLine(title)) return null
         if (answerSectionRegex.containsMatchIn(title) && !isInlineAnswerLine(title)) {
-            return SectionInfo(title = title, isAnswerSection = true)
+            return SectionInfo(title = title, isAnswerSection = true, sharedGroup = bGroup)
         }
         if (looksLikeArabicNumberedTypedQuestionLine(title)) return null
 
@@ -61,13 +66,13 @@ object SectionTitleParser {
         }
 
         val type = QuestionTypeLabelParser.parseLabel(simplified)
-        if (type != null) return SectionInfo(title = title, forcedType = type)
+        if (type != null) return SectionInfo(title = title, forcedType = type, sharedGroup = bGroup)
         if (sectionLikeRegex.matches(title) && nonTypeSectionKeywordRegex.containsMatchIn(title)) {
-            return SectionInfo(title = title)
+            return SectionInfo(title = title, sharedGroup = bGroup)
         }
         // 分区标题明确标注判断题时，强制该区段为 JUDGE（如“三、判断题”“（判断题）”）；其它分区不受影响
         if (simplified.contains("判断题") && !isExactAnswerSectionTitle(title)) {
-            return SectionInfo(title = title, forcedType = QuestionType.JUDGE)
+            return SectionInfo(title = title, forcedType = QuestionType.JUDGE, sharedGroup = bGroup)
         }
         return null
     }
