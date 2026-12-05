@@ -6359,7 +6359,7 @@ private var appContext: Context? = null
     private fun sanitizeQuestion(question: Question): Question {
         val blankSanitized = MultiBlankSupport.sanitizeQuestion(question)
         val cleanQuestion = stripEmbeddedAnswerBracket(blankSanitized.question, blankSanitized.answer)
-        return if (cleanQuestion == blankSanitized.question) blankSanitized else blankSanitized.copy(question = cleanQuestion)
+        return if (cleanQuestion == blankSanitized.question) blankSanitized else blankSanitized.copy(question = cleanQuestion, sharedGroup = question.sharedGroup)
     }
 
     // Compiled once per JVM: sanitize runs per question (5k+ questions at import/migration), so these
@@ -8146,6 +8146,7 @@ private var appContext: Context? = null
                 type = questionType,
                 question = normalizeJsonMultilineText(questionJson.optString("question")),
                 materialId = questionJson.optString("materialId").ifBlank { null },
+                sharedGroup = questionJson.optString("sharedGroup").ifBlank { null },
                 options = options,
                 answer = if (questionType == QuestionType.CLOZE) clozeItems.map { it.answer } else answers,
                 clozeItems = clozeItems,
@@ -8294,6 +8295,7 @@ private var appContext: Context? = null
         questionJson.put("type", question.type.name)
         questionJson.put("question", question.question)
         question.materialId?.takeIf { it.isNotBlank() }?.let { questionJson.put("materialId", it) }
+        if (!question.sharedGroup.isNullOrBlank()) questionJson.put("sharedGroup", question.sharedGroup)
         questionJson.put("analysis", question.analysis)
         questionJson.put("personalAnalysis", question.personalAnalysis)
         questionJson.put("category", question.category)
