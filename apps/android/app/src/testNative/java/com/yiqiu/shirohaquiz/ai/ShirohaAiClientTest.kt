@@ -7,6 +7,7 @@ import com.squareup.okhttp3.mockwebserver.MockWebServer
 import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
+import com.yiqiu.shirohaquiz.state.QuizRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,11 +25,15 @@ class ShirohaAiClientTest {
     fun setUp() {
         mockServer = MockWebServer()
         mockServer.start()
+        // 启用流式模式，使测试走流式路径
+        QuizRepository.setAiStreamEnabled(RuntimeEnvironment.getApplication(), true)
     }
 
     @After
     fun tearDown() {
         mockServer.shutdown()
+        // 重置流式模式，不影响其他测试
+        QuizRepository.setAiStreamEnabled(RuntimeEnvironment.getApplication(), false)
     }
 
     private fun buildQuestion(): Question {
