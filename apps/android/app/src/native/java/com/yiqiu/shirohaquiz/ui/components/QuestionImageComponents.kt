@@ -111,17 +111,15 @@ private fun QuestionImagePreview(
                 }
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val availableWidthDp = maxWidth
-                    val maxPreviewHeightDp = maxPreviewHeight.value
                     val (displayWidthDp, displayHeightDp) = computeImageSize(
-                        availableWidthDp, bitmap.width, bitmap.height, maxPreviewHeightDp
+                        maxWidth, bitmap.width, bitmap.height, maxPreviewHeight
                     )
                     Image(
                         bitmap = bitmap,
                         contentDescription = image.sourceName.ifBlank { "题目图片" },
                         modifier = Modifier
-                            .width(displayWidthDp.dp)
-                            .height(displayHeightDp.dp)
+                            .width(displayWidthDp)
+                            .height(displayHeightDp)
                             .shirohaNoRippleClickable { expanded = true },
                         contentScale = ContentScale.Fit
                     )
@@ -221,12 +219,14 @@ private fun Bitmap.trimWhiteBorders(): Bitmap? {
 
 /** 按容器宽度自适应：宽度 = 容器宽度(dp)，高度按原图比例，上限 maxPreviewHeight(dp)。返回 (widthDp, heightDp)。 */
 internal fun computeImageSize(
-    availableWidthDp: Float,
+    availableWidthDp: Dp,
     bitmapWidth: Int,
     bitmapHeight: Int,
-    maxPreviewHeightDp: Float
-): Pair<Float, Float> {
+    maxPreviewHeightDp: Dp
+): Pair<Dp, Dp> {
+    val aw = availableWidthDp.value
+    val mph = maxPreviewHeightDp.value
     val ratio = if (bitmapHeight > 0) bitmapWidth.toFloat() / bitmapHeight else 1f
-    val desiredHeightDp = availableWidthDp / ratio
-    return Pair(availableWidthDp, minOf(desiredHeightDp, maxPreviewHeightDp))
+    val desiredHeightDp = aw / ratio
+    return Pair(Dp(aw), Dp(minOf(desiredHeightDp, mph)))
 }
