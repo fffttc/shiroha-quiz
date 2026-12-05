@@ -105,13 +105,33 @@ sealed class Segment {
 // Regex patterns for detecting LaTeX commands in plain text
 // These are exposed as pattern strings for unit testing
 internal val BARE_LATEX_CMD_PATTERN = """\\[A-Za-z]+"""
-internal val BARE_SUBSCRIPT_PATTERN = """(?<![A-Za-z0-9])[A-Za-z0-9]{1,2}(?:\s*[_^](?:\{[^}]*\}|[A-Za-z0-9]))+"""
+// Allow base of any length (1+), include Greek letters (U+0391–U+03C9).
+// Subscript part: either braced {...} or single char (ASCII alnum or Greek).
+// Snake_case (e.g. file_name) is filtered out in wrapBareLatex via isSnakeCase().
+internal val BARE_SUBSCRIPT_PATTERN = """(?<![A-Za-z0-9])[A-Za-z0-9\u0391-\u03C9]+(?:\s*[_^](?:\{[^}]*\}|[A-Za-z0-9\u0391-\u03C9]))+"""
 internal val BARE_LATEX_MULTI_PATTERN = """\\[A-Za-z]+(?:\s*\{[^{}]*\}|(?:\s*[_^](?:\{[^{}]*\}|[A-Za-z0-9])))+"""
 
 private val BARE_LATEX_CMD = Regex(BARE_LATEX_CMD_PATTERN)
 private val BARE_SUBSCRIPT = Regex(BARE_SUBSCRIPT_PATTERN)
 // Extended pattern to match LaTeX commands with multiple brace groups like \mathrm{H}_{1}
 private val BARE_LATEX_MULTI = Regex(BARE_LATEX_MULTI_PATTERN)
+
+/** True if the match looks like snake_case (e.g. file_name, var_foo) rather than LaTeX.
+ *  Criteria: base is 3+ lowercase ASCII letters, subscript is not braced, and subscript is all lowercase ASCII letters. */
+private fun isSnakeCase(matched: String): Boolean {
+    // matched includes the full pattern e.g. "file_name" or "GABA_{A}"
+    val underscoreIdx = matched.indexOf('_')
+    if (underscoreIdx <= 0) return false
+    val base = matched.substring(0, underscoreIdx)
+    val subscriptPart = matched.substring(underscoreIdx + 1)
+    // Base: 3+ lowercase ASCII letters only
+    if (base.length < 3) return false
+    if (!base.all { it in 'a'..'z' }) return false
+    // Subscript: not braced, and all lowercase ASCII letters
+    if (subscriptPart.startsWith("{")) return false
+    if (!subscriptPart.all { it in 'a'..'z' }) return false
+    return true
+}
 
 private fun wrapBareLatex(src: String): String {
     val sb = StringBuilder(src.length + 16)
@@ -144,12 +164,16 @@ private fun wrapBareLatex(src: String): String {
                 i = j
                 continue
             }
-            // Try BARE_SUBSCRIPT as fallback (e.g. H_{1}, H_{2}, B_{2})
+            // Try BARE_SUBSCRIPT as fallback (e.g. H_{1}, H_{2}, B_{2}, GABA_{A}, α_{2})
             val m2 = BARE_SUBSCRIPT.find(src, i)
             if (m2 != null && m2.range.first == i) {
-                sb.append('$').append(src, i, m2.range.last + 1).append('$')
-                i = m2.range.last + 1
-                continue
+                val matched = src.substring(i, m2.range.last + 1)
+                // Filter out snake_case (e.g. file_name, var_foo) — not LaTeX
+                if (!isSnakeCase(matched)) {
+                    sb.append('$').append(matched).append('$')
+                    i = m2.range.last + 1
+                    continue
+                }
             }
         }
         sb.append(c); i++

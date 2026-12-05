@@ -93,4 +93,44 @@ class LatexBareWrapTest {
         val f = formulas("Ca_{2+}")
         assertEquals(listOf("Ca_{2+}"), f)
     }
+
+    @Test
+    fun `GABA with braced subscript is recognized (4-char base)`() {
+        val f = formulas("GABA_{A} 受体")
+        assertEquals(listOf("GABA_{A}"), f)
+    }
+
+    @Test
+    fun `Greek alpha with braced subscript is recognized`() {
+        val f = formulas("α_{2} 受体")
+        assertEquals(listOf("α_{2}"), f)
+    }
+
+    @Test
+    fun `M with braced subscript regression`() {
+        val f = formulas("M_{1} 受体")
+        assertEquals(listOf("M_{1}"), f)
+    }
+
+    @Test
+    fun `H with braced subscript regression`() {
+        val f = formulas("H_{1} 受体")
+        assertEquals(listOf("H_{1}"), f)
+    }
+
+    @Test
+    fun `bare superscript is recognized`() {
+        val f = formulas("x^{2} 测试")
+        assertEquals(listOf("x^{2}"), f)
+    }
+
+    @Test
+    fun `mixed rendering dollar sqrt not double wrapped`() {
+        val f = formulas("\$1/\\sqrt{2}\$ 倍")
+        assertEquals(1, f.size)
+        assertTrue("实际: $f", f[0].startsWith("1/\\sqrt{2}"))
+        // Rendered result should not contain literal _{ or } from the sqrt
+        val rendered = LatexDisplayFormatter.format("\$1/\\sqrt{2}\$ 倍")
+        assertTrue("渲染后不应含字面 _{ : $rendered", !rendered.contains("_{"))
+    }
 }
