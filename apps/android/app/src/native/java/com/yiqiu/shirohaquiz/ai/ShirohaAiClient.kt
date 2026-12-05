@@ -630,7 +630,7 @@ object ShirohaAiClient {
 
         val timeoutMs = 5000L
 
-        return try {
+        try {
             client.newCall(request).execute().use { response ->
                 if (response.code !in 200..299) {
                     throw IllegalStateException(formatHttpError(response.code, response.body?.string().orEmpty()))
