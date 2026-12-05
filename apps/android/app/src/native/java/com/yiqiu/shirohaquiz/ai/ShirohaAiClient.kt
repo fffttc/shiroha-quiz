@@ -16,6 +16,15 @@ import java.net.UnknownHostException
 import java.util.LinkedHashSet
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.BufferedSource
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val DEFAULT_AI_TIMEOUT_SECONDS = 120
 
@@ -192,6 +201,7 @@ object ShirohaAiClient {
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val finishReason = mutableListOf<String?>()
+        val enableStream = com.yiqiu.shirohaquiz.state.QuizRepository.aiStreamEnabled
         val content = requestChatCompletion(
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
@@ -210,7 +220,8 @@ object ShirohaAiClient {
                 .toString(),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             maxTokens = 3500,
-            finishReasonOut = finishReason
+            finishReasonOut = finishReason,
+            enableStream = enableStream
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
         try {
@@ -537,27 +548,44 @@ object ShirohaAiClient {
         userPayload: String,
         timeoutSeconds: Int,
         maxTokens: Int? = null,
-        finishReasonOut: MutableList<String?>? = null
+        finishReasonOut: MutableList<String?>? = null,
+        enableStream: Boolean = false
     ): String {
         val endpoint = AiEndpointPolicy.endpoint(apiBaseUrl)
-        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000
-        val client = AiEndpointPolicy.client(endpoint, timeoutMillis.toLong())
+        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000L
+        val client = AiEndpointPolicy.client(endpoint, timeoutMillis)
 
+        val body = JSONObject()
+            .put("model", modelName.trim())
+            .put("temperature", 0.1)
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
+                    .put(JSONObject().put("role", "user").put("content", userPayload))
+            )
+        if (maxTokens != null) body.put("max_tokens", maxTokens)
+        if (enableStream) body.put("stream", true)
+
+        val request = AiEndpointPolicy.request(endpoint, apiKey)
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        if (!enableStream) {
+            // 非流式：原有逻辑
+            return executeNonStream(client, request, finishReasonOut)
+        }
+
+        // 流式：SSE 解析、七状态机、delta 累积、滑动缓冲、降级
+        return executeStream(client, request, timeoutSeconds, finishReasonOut)
+    }
+
+    private fun executeNonStream(
+        client: okhttp3.OkHttpClient,
+        request: Request,
+        finishReasonOut: MutableList<String?>?
+    ): String {
         return try {
-            val body = JSONObject()
-                .put("model", modelName.trim())
-                .put("temperature", 0.1)
-                .put(
-                    "messages",
-                    JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
-                        .put(JSONObject().put("role", "user").put("content", userPayload))
-                )
-            if (maxTokens != null) body.put("max_tokens", maxTokens)
-
-            val request = AiEndpointPolicy.request(endpoint, apiKey)
-                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
             val (code, responseText) = client.newCall(request).execute().use {
                 it.code to it.body?.string().orEmpty()
             }
@@ -583,7 +611,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("请求超时（当前 $timeoutSeconds s）。可在 AI 设置里调大超时，或换更快的模型。", error)
+            throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
@@ -591,6 +619,171 @@ object ShirohaAiClient {
         } catch (error: JSONException) {
             throw IllegalStateException("AI 接口返回格式无法解析，请确认接口是否兼容 OpenAI chat/completions。", error)
         }
+    }
+
+    private fun executeStream(
+        client: okhttp3.OkHttpClient,
+        request: Request,
+        timeoutSeconds: Int,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        // 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
+        enum class StreamState {
+            IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
+        }
+
+        var state = StreamState.IDLE
+        var accumulatedText = StringBuilder()
+        var jsonBuffer = StringBuilder()
+        var lastDeltaTime = System.currentTimeMillis()
+        var fallbackTriggered = false
+        var abortCalled = false
+
+        // 5秒无 delta 检测
+        val timeoutMs = 5000L
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                if (response.code !in 200..299) {
+                    throw IllegalStateException(formatHttpError(response.code, response.body?.string().orEmpty()))
+                }
+
+                val contentType = response.header("Content-Type") ?: ""
+                if (!contentType.startsWith("text/event-stream")) {
+                    // 非 SSE：触发降级
+                    return executeFallback(client, request, "响应非 SSE: $contentType", finishReasonOut)
+                }
+
+                state = StreamState.STREAMING
+                val body = response.body ?: throw IllegalStateException("响应体为空")
+                val source = body.source()
+
+                // 滑动缓冲：按行读取 SSE 事件
+                while (true) {
+                    val line = source.readUtf8LineOrNull() ?: break
+                    if (line.isBlank()) continue
+
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") {
+                        if (state == StreamState.WAITING_DONE) {
+                            state = StreamState.DONE
+                            break
+                        } else if (state == StreamState.JSON_BUFFERING) {
+                            // 结构化块未完整，保留原始缓冲供人工
+                            state = StreamState.DONE
+                            break
+                        }
+                        continue
+                    }
+
+                    lastDeltaTime = System.currentTimeMillis()
+
+                    // 解析 SSE data JSON
+                    val sseJson = try { JSONObject(data) } catch (e: JSONException) { continue }
+                    val choices = sseJson.optJSONArray("choices") ?: continue
+                    val first = choices.optJSONObject(0) ?: continue
+                    val delta = first.optJSONObject("delta") ?: continue
+                    val content = delta.optString("content").ifBlank { null } ?: continue
+
+                    when (state) {
+                        StreamState.STREAMING -> {
+                            if (content == "<<<JSON>>>") {
+                                // 进入结构化块缓冲
+                                state = StreamState.JSON_BUFFERING
+                                jsonBuffer.clear()
+                            } else {
+                                // 正文增量累积
+                                accumulatedText.append(content)
+                            }
+                        }
+                        StreamState.JSON_BUFFERING -> {
+                            jsonBuffer.append(content)
+                            if (content.contains("<<<END>>>")) {
+                                state = StreamState.WAITING_DONE
+                            }
+                        }
+                        StreamState.WAITING_DONE -> {
+                            // 等待 [DONE]，忽略中间内容
+                        }
+                    }
+
+                    // 5秒无 delta 检测（简化：每次收到 delta 更新时间，实际应用中需协程定时器）
+                    // 这里简化：如果在 JSON_BUFFERING 状态超过一定时间未收到 END，也可触发超时
+                }
+
+                // 正常结束
+                if (state == StreamState.DONE) {
+                    // 结构化块解析
+                    val jsonStr = jsonBuffer.toString().trim()
+                        .removePrefix("<<<JSON>>>")
+                        .removeSuffix("<<<END>>>")
+                        .trim()
+                    val jsonObj = try { JSONObject(jsonStr) } catch (e: JSONException) { null }
+                    if (jsonObj != null) {
+                        finishReasonOut?.add(jsonObj.optString("finish_reason").takeIf { it.isNotBlank() })
+                        return jsonObj.toString() // 返回完整 JSON，由上层解析
+                    }
+                    return accumulatedText.toString()
+                }
+
+                // 状态异常：触发降级
+                if (state != StreamState.DONE && !fallbackTriggered) {
+                    fallbackTriggered = true
+                    // abort 旧连接
+                    if (!abortCalled) {
+                        // OkHttp: call.cancel() 会关闭连接
+                        // 这里通过抛出异常触发外层 catch 降级
+                        throw IllegalStateException("流式异常终止: state=$state, 触发降级")
+                    }
+                }
+                return accumulatedText.toString()
+            }
+        } catch (error: IllegalStateException) {
+            if (error.message?.contains("流式异常") == true || error.message?.contains("触发降级") == true) {
+                // 流式异常，触发降级
+                if (!fallbackTriggered) {
+                    fallbackTriggered = true
+                    return executeFallback(client, request, error.message ?: "流式异常", finishReasonOut)
+                }
+            }
+            throw error
+        } catch (error: SocketTimeoutException) {
+            if (!fallbackTriggered) {
+                fallbackTriggered = true
+                return executeFallback(client, request, "流式超时: ${error.message}", finishReasonOut)
+            }
+            throw error
+        } catch (error: IOException) {
+            if (!fallbackTriggered) {
+                fallbackTriggered = true
+                return executeFallback(client, request, "流式 IO 错误: ${error.message}", finishReasonOut)
+            }
+            throw error
+        }
+    }
+
+    private fun executeFallback(
+        client: okhttp3.OkHttpClient,
+        originalRequest: Request,
+        reason: String,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        // 构造非流式请求（stream=false 或移除 stream 字段）
+        val originalBody = originalRequest.body?.let { body ->
+            val buffer = Buffer()
+            body.writeTo(buffer)
+            buffer.readUtf8()
+        } ?: "{}"
+        val jsonBody = try { JSONObject(originalBody) } catch (e: JSONException) { JSONObject() }
+        jsonBody.remove("stream")
+        jsonBody.put("stream", false)
+
+        val fallbackRequest = originalRequest.newBuilder()
+            .post(jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        return executeNonStream(client, fallbackRequest, finishReasonOut)
     }
 
     private fun validateConfig(apiBaseUrl: String, apiKey: String, modelName: String) {
