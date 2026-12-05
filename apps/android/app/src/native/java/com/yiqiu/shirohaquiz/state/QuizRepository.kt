@@ -8093,7 +8093,7 @@ private var appContext: Context? = null
             }
         }
         if (dropped > 0) {
-            println("[QuizRepository] dedupeQuestions: dropped $dropped duplicate(s), ${questions.size} -> ${result.size}")
+            // println("[QuizRepository] dedupeQuestions: dropped $dropped duplicate(s), ${questions.size} -> ${result.size}")
         }
         return result
     }
