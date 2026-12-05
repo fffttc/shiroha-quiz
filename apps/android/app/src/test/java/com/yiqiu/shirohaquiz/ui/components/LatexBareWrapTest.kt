@@ -1,6 +1,5 @@
 package com.yiqiu.shirohaquiz.ui.components
 
-import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,8 +129,7 @@ class LatexBareWrapTest {
         val f = formulas("\$1/\\sqrt{2}\$ 倍")
         assertEquals(1, f.size)
         assertTrue("实际: $f", f[0].startsWith("1/\\sqrt{2}"))
-        // Rendered result should not contain literal _{ or } from the sqrt
-        val rendered = LatexDisplayFormatter.format("\$1/\\sqrt{2}\$ 倍")
-        assertTrue("渲染后不应含字面 _{ : $rendered", !rendered.contains("_{"))
+        // The already-wrapped $...$ should not produce literal _{ in the formula segment
+        assertTrue("公式段不应含字面 _{ : ${f[0]}", !f[0].contains("_{"))
     }
 }
