@@ -200,6 +200,7 @@ object ShirohaAiClient {
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val finishReason = mutableListOf<String?>()
+        val enableStream = com.yiqiu.shirohaquiz.state.QuizRepository.aiStreamEnabled
         val content = requestChatCompletion(
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
@@ -218,7 +219,8 @@ object ShirohaAiClient {
                 .toString(),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             maxTokens = 3500,
-            finishReasonOut = finishReason
+            finishReasonOut = finishReason,
+            enableStream = enableStream
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
         try {
