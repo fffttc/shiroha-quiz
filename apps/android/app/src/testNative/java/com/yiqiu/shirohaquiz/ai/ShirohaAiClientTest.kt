@@ -83,7 +83,7 @@ class ShirohaAiClientTest {
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"首先\"}}]}\n\n",
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"根据\"}}]}\n\n",
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"题干\"}}]}\n\n",
-            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"分析如下："}}]}\n\n",
+            "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"分析如下:\"}}]}\n\n",
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\n<<<JSON>>>\n\"}}]}\n\n",
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"{\\\"questionId\\\":\\\"q_test_001\\\"\"}}]}\n\n",
             "data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\\\"suggestedAnswer\\\":\\\"A\\\""}}]}\n\n",
