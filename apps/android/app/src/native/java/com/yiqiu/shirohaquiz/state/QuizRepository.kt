@@ -282,6 +282,7 @@ object QuizRepository {
     private const val KEY_AI_REVIEW_ENABLED = "ai_review_enabled"
     private const val KEY_AI_ANALYSIS_ENABLED = "ai_analysis_enabled"
     private const val KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED = "ai_single_question_analysis_enabled"
+    private const val KEY_AI_STREAM_ENABLED = "ai_stream_enabled"
     private const val KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED = "ai_missing_answer_reference_enabled"
     private const val KEY_AI_ONLY_ANOMALY = "ai_only_anomaly"
     private const val KEY_AI_REQUIRE_CONFIRM = "ai_require_confirm"
@@ -449,6 +450,8 @@ object QuizRepository {
     var aiAnalysisEnabled by mutableStateOf(false)
         private set
     var aiSingleQuestionAnalysisEnabled by mutableStateOf(false)
+        private set
+    var aiStreamEnabled by mutableStateOf(false)
         private set
     var aiMissingAnswerReferenceEnabled by mutableStateOf(false)
         private set
@@ -889,6 +892,7 @@ private var appContext: Context? = null
         aiReviewEnabled = prefs.getBoolean(KEY_AI_REVIEW_ENABLED, false)
         aiAnalysisEnabled = prefs.getBoolean(KEY_AI_ANALYSIS_ENABLED, false)
         aiSingleQuestionAnalysisEnabled = prefs.getBoolean(KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED, false)
+        aiStreamEnabled = prefs.getBoolean(KEY_AI_STREAM_ENABLED, false)
         aiMissingAnswerReferenceEnabled = prefs.getBoolean(KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED, false)
         aiOnlyAnomaly = prefs.getBoolean(KEY_AI_ONLY_ANOMALY, true)
         aiRequireConfirm = prefs.getBoolean(KEY_AI_REQUIRE_CONFIRM, true)
@@ -2663,6 +2667,12 @@ private var appContext: Context? = null
     fun setAiSingleQuestionAnalysisEnabled(context: Context, enabled: Boolean) {
         appContext = context.applicationContext
         aiSingleQuestionAnalysisEnabled = enabled
+        persist()
+    }
+
+    fun setAiStreamEnabled(context: Context, enabled: Boolean) {
+        appContext = context.applicationContext
+        aiStreamEnabled = enabled
         persist()
     }
 
@@ -7111,6 +7121,7 @@ private var appContext: Context? = null
             .putBoolean(KEY_AI_REVIEW_ENABLED, aiReviewEnabled)
             .putBoolean(KEY_AI_ANALYSIS_ENABLED, aiAnalysisEnabled)
             .putBoolean(KEY_AI_SINGLE_QUESTION_ANALYSIS_ENABLED, aiSingleQuestionAnalysisEnabled)
+            .putBoolean(KEY_AI_STREAM_ENABLED, aiStreamEnabled)
             .putBoolean(KEY_AI_MISSING_ANSWER_REFERENCE_ENABLED, aiMissingAnswerReferenceEnabled)
             .putBoolean(KEY_AI_ONLY_ANOMALY, aiOnlyAnomaly)
             .putBoolean(KEY_AI_REQUIRE_CONFIRM, aiRequireConfirm)
