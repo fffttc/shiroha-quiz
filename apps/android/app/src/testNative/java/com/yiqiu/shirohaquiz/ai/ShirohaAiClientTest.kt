@@ -62,12 +62,10 @@ class ShirohaAiClientTest {
     }
 
     private fun enqueueStreamingResponse(vararg chunks: String) {
-        // Use setBody with complete SSE response instead of addChunk for reliable mock
         val fullBody = chunks.joinToString("")
         val response = MockResponse()
             .setBody(fullBody)
             .addHeader("Content-Type", "text/event-stream")
-            .addHeader("Transfer-Encoding", "chunked")
         mockServer.enqueue(response)
     }
 
