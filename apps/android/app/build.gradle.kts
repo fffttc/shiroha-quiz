@@ -136,6 +136,10 @@ dependencies {
     add("testNativeImplementation", "net.sf.kxml:kxml2:2.3.0")
     add("testNativeImplementation", "org.robolectric:robolectric:4.12.2")
     add("testNativeImplementation", "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.1")
+    // E10 流式测试依赖
+    add("testNativeImplementation", "com.squareup.okhttp3:mockwebserver:4.12.0")
+    add("testNativeImplementation", "com.google.code.gson:gson:2.10.1")
+    add("testNativeImplementation", "junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
