@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,8 +54,13 @@ fun AiAnalysisFillPanel(
     val displayText = draftText?.takeIf { it.isNotBlank() }
         ?: question.personalAnalysis?.takeIf { it.isNotBlank() }
     val hasDraftOrRunning = isRunning || (draftText?.isNotBlank() == true)
-    var suggestion by remember(question.id) { mutableStateOf<String?>(null) }
-    var errorText by remember(question.id) { mutableStateOf<String?>(null) }
+    var suggestion by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    // 重新进入面板时重新读取应用级状态（Compose 直接读取已自动重组；此处 LaunchedEffect 显式处理重进，避免 suggestion/errorText 残留）
+    LaunchedEffect(question.id) {
+        suggestion = null
+        errorText = null
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
