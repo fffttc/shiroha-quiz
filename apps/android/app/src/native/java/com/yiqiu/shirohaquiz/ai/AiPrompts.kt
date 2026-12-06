@@ -133,6 +133,11 @@ object AiPrompts {
         "single" -> AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT
         "follow_up" -> AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT
         "refactor" -> AI_REFACTOR_SYSTEM_PROMPT
+        "transcribe" -> AI_IMAGE_TRANSCRIBE_PROMPT
         else -> ""
     }
+
+    const val AI_IMAGE_TRANSCRIBE_PROMPT = """
+只把图片里的题干与选项原样抄成纯文本，用『题干：…』『A. …』『B. …』格式，不要解释、不要判断、不要答案，不要 Markdown。
+"""
 }

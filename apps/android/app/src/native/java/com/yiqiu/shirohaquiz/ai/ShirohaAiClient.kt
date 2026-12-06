@@ -192,6 +192,34 @@ object ShirohaAiClient {
         return parseAnalysisSuggestions(content)
     }
 
+    /**
+     * 第1段：识图并返回纯文本题干/选项。遇超时/异常返回 ""，不抛，供调用方降级。
+     */
+    fun transcribeQuestionImages(
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        images: List<QuestionImage>,
+        timeoutSeconds: Int
+    ): String {
+        return runCatching {
+            if (images.isEmpty()) return@runCatching ""
+            validateConfig(apiBaseUrl, apiKey, modelName)
+            // 最多 2 张，沿用现有 encodeImages 逻辑（base64 + image_url）
+            val userContent = buildUserContent("请抄写这张图片", images.take(2))
+            val content = requestChatCompletion(
+                apiBaseUrl = apiBaseUrl,
+                apiKey = apiKey,
+                modelName = modelName,
+                systemPrompt = AiPrompts.AI_IMAGE_TRANSCRIBE_PROMPT,
+                userPayload = userContent,
+                timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+                maxTokens = 1500
+            )
+            content.ifBlank { "" }
+        }.getOrDefault("")
+    }
+
     fun analyzeSingleQuestion(
         context: Context,
         apiBaseUrl: String,

@@ -97,6 +97,22 @@ fun AiAnalysisFillPanel(
                         scope.launch {
                             val result = runCatching {
                                 withContext(Dispatchers.IO) {
+                                    // 第1段：若有图且无缓存，先识图并缓存文本（不改原解析路径）
+                                    if (question.images.isNotEmpty()) {
+                                        val cached = QuizRepository.loadQuestionImageText(ctx, question.id)
+                                        if (cached == null) {
+                                            val transcribed = ShirohaAiClient.transcribeQuestionImages(
+                                                apiBaseUrl = apiBaseUrl,
+                                                apiKey = apiKey,
+                                                modelName = modelName,
+                                                images = question.images,
+                                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                                            )
+                                            if (transcribed.isNotBlank()) {
+                                                QuizRepository.saveQuestionImageText(ctx, question.id, transcribed)
+                                            }
+                                        }
+                                    }
                                     ShirohaAiClient.generateAnalysis(
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,

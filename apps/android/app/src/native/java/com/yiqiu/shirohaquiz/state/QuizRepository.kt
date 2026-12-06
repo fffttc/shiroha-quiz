@@ -557,6 +557,20 @@ object QuizRepository {
         "refactor" to "导入重构"
     )
 
+    private const val AI_OCR_DIR_NAME = "ai-ocr"
+
+    /** 缓存图片识图后的题目文本：context.filesDir/ai-ocr/<questionId>.txt */
+    fun saveQuestionImageText(context: Context, questionId: String, text: String) {
+        val dir = File(context.filesDir, AI_OCR_DIR_NAME).apply { mkdirs() }
+        File(dir, "$questionId.txt").writeText(text)
+    }
+
+    /** 读取缓存的题目图片文本；无缓存或为空返回 null */
+    fun loadQuestionImageText(context: Context, questionId: String): String? {
+        val file = File(context.filesDir, "$AI_OCR_DIR_NAME/$questionId.txt")
+        return file.readText().takeIf { it.isNotBlank() }
+    }
+
 private var appContext: Context? = null
 
     /** 事件存储（追加式日志）；首次使用时才建，并顺手跑一次老数据迁移。 */
