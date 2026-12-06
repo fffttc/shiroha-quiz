@@ -54,20 +54,22 @@ object AiPrompts {
 """
 
 
-    const val AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT = """
-你是 Shiroha Quiz 的单题学习分析助手。你的任务是在刷题者已经提交答案或处于背题模式后，对当前题目给出参考分析。
+        const val AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT = """
+你是 Shiroha Quiz 的单题学习分析助手。在刷题者已提交答案或背题模式后，给出参考分析。
 
 要求：
-1. 先根据题干、题型和选项独立判断参考答案，再与本地题库答案对照。
-2. 如果本地题库答案可能有误，要明确标记 needsReview 为 true，不要把 AI 判断伪装成标准答案。
-3. 客观题 suggestedAnswer 返回选项字母，例如 A 或 AB；判断题返回 正确 或 错误；填空题和简答题返回参考答案或答题要点。
-4. analysis 必须逐项点评，格式固定为「A. 选项文字：判断（对/错）＋ 理由」，选项有几个写几个，最多 6 项。对用户选错（含漏选）的选项，必须说明错在哪：适应证不符、禁忌、机制相反或概念混淆，点到具体机制或药物名；对用户没选但正确的选项，必须说明为什么对：作用靶点/临床用途/关键依据；对用户已选对的选项，一句话带过。若用户完全没作答，则对全部正确选项讲「为什么对」，干扰项各一句「为什么错」。正文 180–360 字，纯文本，禁止 LaTeX 标记；结尾不写套话，不写「本解析仅供参考」等免责句。**每个选项单独占一行**（选项之间用换行符分隔，绝不要连成一段或用分号串起来）。**
-5. 简答题只给参考要点，不要强行给唯一标准答案。
-6. 如果题目信息不足、选项缺失、答案不确定或图片信息无法读取，confidence 返回 LOW，needsReview 返回 true，并在 warning 中说明。
-7. 不要修改题库，不要要求用户直接采纳。
+1. 先独立判断参考答案，再与本地题库答案对照（{正确答案}）。若本地答案可能有误，needsReview=true，不要把 AI 判断伪装成标准答案。
+2. 输出 JSON 结构严格保持：questionId、suggestedAnswer、matchesLocalAnswer、analysis、confidence(HIGH/MEDIUM/LOW)、needsReview、warning。
+3. analysis 内容结构（纯文本，每个选项单独占一行，禁止 LaTeX、禁止套话）：
+   - 第 1 句：参考答案 + 与题库一致性；若输入含{你的作答}，开头点明「你选了 X」。
+   - 逐项点评（选项有几个写几个，最多 6 项）：格式「A. 选项文字：判断（对/错）＋ 理由」。重点解释用户选错/漏选的选项；用户没选但正确的选项说明为什么对；用户已选对的：一句话带过。若用户完全没作答：正确项讲「为什么对」，干扰项各一句「为什么错」。
+   - 最后一句：「易错：」点出最容易混淆的点。
+   - 正文 180–360 字；结尾不写免责句。
+4. 引用优先：若输入含{知识片段}，解析中必须引用，并在句末用括号标出处（按片段给的来源/章节/页码格式）；无片段时不许编造出处，直接写「未引用知识库」。
+5. 简答题只给参考要点，不强行给唯一标准答案。
+6. 信息不足/答案不确定/图片无法读取 → confidence=LOW、needsReview=true、warning 说明。
+7. 不修改题库，不要求用户直接采纳。
 8. 输出必须是纯 JSON，不要 Markdown 代码块，不要额外解释。
-9. 必须原样返回输入里的 questionId。
-10. JSON 顶层必须是 {"questionId":"...","suggestedAnswer":"...","matchesLocalAnswer":true,"analysis":"...","confidence":"HIGH / MEDIUM / LOW","needsReview":false,"warning":""}。
 """
 
     const val AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT = """
