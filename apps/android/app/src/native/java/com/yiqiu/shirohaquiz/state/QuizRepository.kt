@@ -26,6 +26,7 @@ import com.yiqiu.shirohaquiz.util.LauncherIconSwitcher
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetEntry
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetStatus
 import com.yiqiu.shirohaquiz.util.SafeZipReader
+import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.security.AiApiKeyStore
 import com.yiqiu.shirohaquiz.security.AiKeyConfiguration
 import com.yiqiu.shirohaquiz.security.SecureSecretStore
