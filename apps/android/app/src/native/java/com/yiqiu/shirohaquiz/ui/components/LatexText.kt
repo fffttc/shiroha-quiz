@@ -110,10 +110,12 @@ internal val BARE_LATEX_CMD_PATTERN = """\\[A-Za-z]+"""
 // Snake_case (e.g. file_name) is filtered out in wrapBareLatex via isSnakeCase().
 internal val BARE_SUBSCRIPT_PATTERN = """(?<![A-Za-z0-9])[A-Za-z0-9\u0391-\u03C9]+(?:\s*[_^](?:\{[^}]*\}|[A-Za-z0-9\u0391-\u03C9]))+"""
 internal val BARE_LATEX_MULTI_PATTERN = """\\[A-Za-z]+(?:\s*\{[^{}]*\}|(?:\s*[_^](?:\{[^{}]*\}|[A-Za-z0-9])))+"""
+internal val BARE_LATEX_MATHRM_PATTERN = """\\mathrm\{(?:[^{}]|\{[^{}]*\})*\}(?:\s*[_^]\s*\{(?:[^{}]|\{[^{}]*\})*\}\s*)*"""
 
 private val BARE_LATEX_CMD = Regex(BARE_LATEX_CMD_PATTERN)
 private val BARE_SUBSCRIPT = Regex(BARE_SUBSCRIPT_PATTERN)
 // Extended pattern to match LaTeX commands with multiple brace groups like \mathrm{H}_{1}
+private val BARE_LATEX_MATHRM = Regex(BARE_LATEX_MATHRM_PATTERN)
 private val BARE_LATEX_MULTI = Regex(BARE_LATEX_MULTI_PATTERN)
 
 /** True if the match looks like snake_case (e.g. file_name, var_foo) rather than LaTeX.
@@ -141,6 +143,13 @@ private fun wrapBareLatex(src: String): String {
         val c = src[i]
         if (c == '$') { inDollar = !inDollar; sb.append(c); i++; continue }
         if (!inDollar) {
+            // Try \mathrm{...} + sub/sup first (handles \mathrm{GABA}_{\mathrm{A}} with nested \mathrm)
+            val mMathrm = BARE_LATEX_MATHRM.find(src, i)
+            if (mMathrm != null && mMathrm.range.first == i) {
+                sb.append('$').append(src, i, mMathrm.range.last + 1).append('$')
+                i = mMathrm.range.last + 1
+                continue
+            }
             // Try BARE_LATEX_MULTI first (handles multi-brace commands like \mathrm{H}_{1})
             val mMulti = BARE_LATEX_MULTI.find(src, i)
             if (mMulti != null && mMulti.range.first == i) {

@@ -132,4 +132,24 @@ class LatexBareWrapTest {
         // The already-wrapped $...$ should not produce literal _{ in the formula segment
         assertTrue("公式段不应含字面 _{ : ${f[0]}", !f[0].contains("_{"))
     }
+
+    @Test
+    fun `mathrm with nested subscript is fully wrapped`() {
+        val f = formulas("作用机制与激活 \\mathrm{GABA}_{\\mathrm{A}} 和甘氨酸受体功能相关")
+        assertTrue("实际: $f", f.any { it.contains("""$\mathrm{GABA}_{\mathrm{A}}$""") })
+        // \\mathrm 不应裸露在 $...$ 外部
+        assertTrue("实际: $f", f.none { it.contains("\\mathrm") && !it.contains("$") })
+    }
+
+    @Test
+    fun `GABA braced subscript regression`() {
+        val f = formulas("GABA_{A} 受体")
+        assertEquals(listOf("GABA_{A}"), f)
+    }
+
+    @Test
+    fun `file_name stays plain regression`() {
+        val f = formulas("file_name 变量")
+        assertTrue(f.isEmpty())
+    }
 }
