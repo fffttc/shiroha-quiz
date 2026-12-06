@@ -224,7 +224,7 @@ object ShirohaAiClient {
                 question.images
             ),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
-            maxTokens = 3500,
+            maxTokens = 8000,
             finishReasonOut = finishReason
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
@@ -232,7 +232,7 @@ object ShirohaAiClient {
             writeAiDiagnosis(
                 context = context,
                 finishReason = finishReason.firstOrNull(),
-                maxTokens = 3500,
+                maxTokens = 8000,
                 rawLen = content.length,
                 extractStep = lastExtractStep,
                 rawText = content
@@ -601,7 +601,12 @@ object ShirohaAiClient {
             val choices = response.getJSONArray("choices")
             val first = choices.getJSONObject(0)
             val message = first.getJSONObject("message")
-            val content = message.optString("content").ifBlank { null } ?: ""
+            var content = message.optString("content").ifBlank { null }
+            // 回退：content 为空时尝试用 reasoning_content
+            if (content.isNullOrBlank()) {
+                content = message.optString("reasoning_content").ifBlank { null }
+            }
+            content = content ?: ""
             finishReasonOut?.add(
                 first.optString("finish_reason").takeIf { it.isNotBlank() }
                     ?: message?.optString("finish_reason")?.takeIf { it.isNotBlank() }
@@ -675,7 +680,12 @@ object ShirohaAiClient {
                     val choices = sseJson.getJSONArray("choices")
                     val first = choices.getJSONObject(0)
                     val delta = first.getJSONObject("delta")
-                    val content = delta.optString("content").ifBlank { null } ?: continue
+                    var content = delta.optString("content").ifBlank { null }
+                    // 回退：content 为空时尝试用 reasoning_content
+                    if (content.isNullOrBlank()) {
+                        content = delta.optString("reasoning_content").ifBlank { null }
+                    }
+                    if (content.isNullOrBlank()) continue
 
                     when (state) {
                         StreamState.STREAMING -> {
@@ -967,11 +977,13 @@ object ShirohaAiClient {
     }
 
     private fun parseSingleQuestionAnalysis(content: String, fallbackQuestionId: String, finishReason: String?): AiSingleQuestionAnalysis {
-        val root = extractJsonObjectOrNull(content)?.let { JSONObject(it) } ?: return AiSingleQuestionAnalysis(
+        // 处理 content 为字面 "null" 的情况（模型返回 null 被序列化为字符串）
+        val effectiveContent = if (content.trim().equals("null", ignoreCase = true)) "" else content
+        val root = extractJsonObjectOrNull(effectiveContent)?.let { JSONObject(it) } ?: return AiSingleQuestionAnalysis(
             questionId = fallbackQuestionId,
             suggestedAnswer = "",
             matchesLocalAnswer = null,
-            analysis = content.trim().ifBlank { "AI 未返回有效解析。" } + "\n（结构化字段缺失，仅正文可用）",
+            analysis = effectiveContent.trim().ifBlank { "AI 未返回有效解析。" } + "\n（结构化字段缺失，仅正文可用）",
             confidence = "MEDIUM",
             needsReview = true,
             warning = if (finishReason == "length") "输出被截断，已提高长度上限后重试" else "AI 返回非 JSON，仅正文可用",
