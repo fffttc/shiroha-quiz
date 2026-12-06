@@ -31,6 +31,7 @@ import com.yiqiu.shirohaquiz.state.StudyQuestionResult
 import com.yiqiu.shirohaquiz.state.StudyRecord
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
+import com.yiqiu.shirohaquiz.ui.components.LatexTextOrFallback
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.QuestionImagesBlock
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
@@ -252,10 +253,9 @@ private fun QuestionResultCard(
         if (question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             question.options.forEach { option ->
-                Text(
+                LatexTextOrFallback(
                     text = "${option.key}. ${option.text}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium
+                    style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
                 )
                 Spacer(Modifier.height(4.dp))
             }

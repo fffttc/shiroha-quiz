@@ -132,4 +132,29 @@ class LatexBareWrapTest {
         // The already-wrapped $...$ should not produce literal _{ in the formula segment
         assertTrue("公式段不应含字面 _{ : ${f[0]}", !f[0].contains("_{"))
     }
+
+    // 回归测试：用户反馈的裸希腊字母命令（无下标）与 H_{1} 受体
+    @Test
+    fun `bare beta without subscript is recognized`() {
+        val f = formulas("\\beta 受体")
+        assertEquals(listOf("\\beta"), f)
+    }
+
+    @Test
+    fun `bare alpha without subscript is recognized`() {
+        val f = formulas("\\alpha 受体")
+        assertEquals(listOf("\\alpha"), f)
+    }
+
+    @Test
+    fun `H with braced subscript regression`() {
+        val f = formulas("H_{1} 受体")
+        assertEquals(listOf("H_{1}"), f)
+    }
+
+    @Test
+    fun `multiple bare greek in one line`() {
+        val f = formulas("A. \\beta 受体 B. \\alpha 受体 D. H_{1} 受体")
+        assertEquals(listOf("\\beta", "\\alpha", "H_{1}"), f)
+    }
 }
