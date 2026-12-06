@@ -3,6 +3,7 @@ package com.yiqiu.shirohaquiz.ai
 import com.yiqiu.shirohaquiz.importer.model.MultiBlankSupport
 import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.importer.model.QuestionImage
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.importer.parser.AnswerTokenParser
 import org.json.JSONArray
@@ -14,6 +15,9 @@ import java.net.SocketTimeoutException
 import android.content.Context
 import java.net.UnknownHostException
 import java.util.LinkedHashSet
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
@@ -208,14 +212,17 @@ object ShirohaAiClient {
                 com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("single") ?: AiPrompts.AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT,
                 question, userAnswer, knowledgeSnippets
             ),
-            userPayload = JSONObject()
-                .put("task", "single_question_analysis")
-                .put("outputFormat", singleQuestionAnalysisOutputContract())
-                .put("question", questionsToJson(listOf(question)).optJSONObject(0))
-                .put("userAnswer", JSONArray().also { array -> userAnswer.forEach { array.put(it) } })
-                .put("knowledgeSnippets", JSONArray().also { array -> knowledgeSnippets.forEach { array.put(it) } })
-                .put("note", "AI 结果只用于练习复盘参考，不会自动修改题库答案或解析。")
-                .toString(),
+            userPayload = buildUserContent(
+                JSONObject()
+                    .put("task", "single_question_analysis")
+                    .put("outputFormat", singleQuestionAnalysisOutputContract())
+                    .put("question", questionsToJson(listOf(question)).optJSONObject(0))
+                    .put("userAnswer", JSONArray().also { array -> userAnswer.forEach { array.put(it) } })
+                    .put("knowledgeSnippets", JSONArray().also { array -> knowledgeSnippets.forEach { array.put(it) } })
+                    .put("note", "AI 结果只用于练习复盘参考，不会自动修改题库答案或解析。")
+                    .toString(),
+                question.images
+            ),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             maxTokens = 3500,
             finishReasonOut = finishReason
@@ -542,7 +549,7 @@ object ShirohaAiClient {
         apiKey: String,
         modelName: String,
         systemPrompt: String,
-        userPayload: String,
+        userPayload: Any,
         timeoutSeconds: Int,
         maxTokens: Int? = null,
         finishReasonOut: MutableList<String?>? = null,
@@ -561,6 +568,7 @@ object ShirohaAiClient {
                     .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
                     .put(JSONObject().put("role", "user").put("content", userPayload))
             )
+        // userPayload 可能是 String（纯文本）或 JSONArray（多模态），直接透传
         if (maxTokens != null) body.put("max_tokens", maxTokens)
         if (enableStream) body.put("stream", true)
 
@@ -819,6 +827,72 @@ object ShirohaAiClient {
             )
         }
         return array
+    }
+
+    /**
+     * 将图片列表编码为 Base64 字符串列表
+     * - 跳过不存在或读取失败的图片
+     * - 单图超过 1.5MB 时降采样
+     * - 最多取前 4 张
+     */
+    private fun encodeImages(images: List<QuestionImage>): List<String> {
+        val base64List = mutableListOf<String>()
+        var count = 0
+        for (image in images) {
+            if (count >= 4) break
+            val path = image.localPath
+            val file = File(path)
+            if (!file.exists()) continue
+            try {
+                val fileSize = file.length()
+                var bitmap = BitmapFactory.decodeFile(path)
+                if (bitmap == null) continue
+                // 降采样：单图超过 1.5MB 时降采样
+                if (file.length() > 1_500_000) {
+                    val options = BitmapFactory.Options()
+                    options.inJustDecodeBounds = true
+                    BitmapFactory.decodeFile(path, options)
+                    val sampleSize = Math.max(1, Math.sqrt((options.outWidth * options.outHeight).toDouble() / 500000.0).toInt())
+                    options.inJustDecodeBounds = false
+                    options.inSampleSize = sampleSize
+                    bitmap = BitmapFactory.decodeFile(path, options)
+                }
+                // 编码为 Base64
+                val outputStream = java.io.ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream)
+                val base64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                base64List.add(base64)
+                count++
+            } catch (e: Exception) {
+                // 跳过读取/编码失败的图片
+                continue
+            }
+        }
+        return base64List
+    }
+
+    /**
+     * 构建 user 消息内容：支持纯文本或多模态（文本 + 图片）
+     */
+    private fun buildUserContent(userPayload: String, images: List<QuestionImage>): Any {
+        val base64Images = encodeImages(images)
+        if (base64Images.isEmpty()) {
+            // 无图片：保持原有字符串格式，兼容旧逻辑
+            return userPayload
+        }
+        // 有图片：构造多模态 content 数组
+        val contentArray = JSONArray()
+        // 先放文本
+        contentArray.put(JSONObject().put("type", "text").put("text", userPayload))
+        // 依次追加图片
+        for (base64 in base64Images) {
+            contentArray.put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64"))
+            )
+        }
+        return contentArray
     }
 
     private fun parseReviewSuggestions(content: String): List<AiReviewSuggestion> {
