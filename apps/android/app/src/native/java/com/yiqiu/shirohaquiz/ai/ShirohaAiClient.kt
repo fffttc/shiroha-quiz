@@ -3,18 +3,65 @@ package com.yiqiu.shirohaquiz.ai
 import com.yiqiu.shirohaquiz.importer.model.MultiBlankSupport
 import com.yiqiu.shirohaquiz.importer.model.Option
 import com.yiqiu.shirohaquiz.importer.model.Question
+import com.yiqiu.shirohaquiz.importer.model.QuestionImage
 import com.yiqiu.shirohaquiz.importer.model.QuestionType
 import com.yiqiu.shirohaquiz.importer.parser.AnswerTokenParser
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.SocketTimeoutException
+import android.content.Context
 import java.net.UnknownHostException
+import java.util.LinkedHashSet
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Request
+import okhttp3.Response
+import okio.BufferedSource
+import kotlin.ranges.coerceAtLeast
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 60
+// 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
+private enum class StreamState {
+    IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
+}
+
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 180
+
+/** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
+private var lastExtractStep: Int? = null
+
+private fun renderSingleQuestionPrompt(
+    systemPrompt: String,
+    question: Question,
+    userAnswer: List<String>,
+    knowledgeSnippets: List<String>
+): String {
+    if (!systemPrompt.contains("{题干}") && !systemPrompt.contains("{选项}") &&
+        !systemPrompt.contains("{正确答案}") && !systemPrompt.contains("{你的作答}") &&
+        !systemPrompt.contains("{知识片段}")) {
+        return systemPrompt
+    }
+    val values = mapOf(
+        "题干" to question.question,
+        "选项" to question.options.joinToString(separator = "\n") { "${it.key}. ${it.text}" },
+        "正确答案" to question.answer.joinToString(", "),
+        "你的作答" to userAnswer.joinToString(", "),
+        "知识片段" to knowledgeSnippets.joinToString("\n\n")
+    )
+    var result = systemPrompt
+    for ((key, value) in values) {
+        val placeholder = "{$key}"
+        if (placeholder in result) {
+            result = result.replace(placeholder, value)
+        }
+    }
+    return result
+}
 
 data class AiReviewSuggestion(
     val questionId: String,
@@ -47,7 +94,11 @@ data class AiSingleQuestionAnalysis(
     val analysis: String,
     val confidence: String,
     val needsReview: Boolean,
-    val warning: String
+    val warning: String,
+    /** 结构化字段缺失（JSON 解析失败/截断降级）：UI 不得渲染参考答案、置信度、需审核等占位行。 */
+    val structuredMissing: Boolean = false,
+    /** 响应被长度截断（finish_reason=length）：UI 提示语需体现。 */
+    val truncated: Boolean = false
 )
 
 data class AiSingleQuestionConversationMessage(
@@ -107,7 +158,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_REVIEW_SYSTEM_PROMPT,
+            systemPrompt = com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("review") ?: AiPrompts.AI_REVIEW_SYSTEM_PROMPT,
             userPayload = JSONObject()
                 .put("task", "review_questions")
                 .put("outputFormat", reviewOutputContract())
@@ -131,7 +182,7 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_ANALYSIS_SYSTEM_PROMPT,
+            systemPrompt = com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("analysis") ?: AiPrompts.AI_ANALYSIS_SYSTEM_PROMPT,
             userPayload = JSONObject()
                 .put("task", "generate_analysis")
                 .put("outputFormat", analysisOutputContract())
@@ -143,29 +194,73 @@ object ShirohaAiClient {
     }
 
     fun analyzeSingleQuestion(
+        context: Context,
         apiBaseUrl: String,
         apiKey: String,
         modelName: String,
         question: Question,
         userAnswer: List<String> = emptyList(),
+        knowledgeSnippets: List<String> = emptyList(),
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
+        val finishReason = mutableListOf<String?>()
         val content = requestChatCompletion(
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT,
-            userPayload = JSONObject()
-                .put("task", "single_question_analysis")
-                .put("outputFormat", singleQuestionAnalysisOutputContract())
-                .put("question", questionsToJson(listOf(question)).optJSONObject(0))
-                .put("userAnswer", JSONArray().also { array -> userAnswer.forEach { array.put(it) } })
-                .put("note", "AI 结果只用于练习复盘参考，不会自动修改题库答案或解析。")
-                .toString(),
-            timeoutSeconds = timeoutSeconds.coerceIn(15, 180)
+            systemPrompt = renderSingleQuestionPrompt(
+                com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("single") ?: AiPrompts.AI_SINGLE_QUESTION_ANALYSIS_SYSTEM_PROMPT,
+                question, userAnswer, knowledgeSnippets
+            ),
+            userPayload = buildUserContent(
+                JSONObject()
+                    .put("task", "single_question_analysis")
+                    .put("outputFormat", singleQuestionAnalysisOutputContract())
+                    .put("question", questionsToJson(listOf(question)).optJSONObject(0))
+                    .put("userAnswer", JSONArray().also { array -> userAnswer.forEach { array.put(it) } })
+                    .put("knowledgeSnippets", JSONArray().also { array -> knowledgeSnippets.forEach { array.put(it) } })
+                    .put("note", "AI 结果只用于练习复盘参考，不会自动修改题库答案或解析。")
+                    .toString(),
+                question.images
+            ),
+            timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+            maxTokens = 6000,
+            finishReasonOut = finishReason
         )
-        return parseSingleQuestionAnalysis(content, question.id)
+        // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
+        try {
+            writeAiDiagnosis(
+                context = context,
+                finishReason = finishReason.firstOrNull(),
+                maxTokens = 8000,
+                rawLen = content.length,
+                extractStep = lastExtractStep,
+                rawText = content
+            )
+        } catch (e: Exception) {
+            // 诊断写入失败不影响主流程
+        }
+        return parseSingleQuestionAnalysis(content, question.id, finishReason.firstOrNull())
+    }
+
+    private fun writeAiDiagnosis(
+        context: Context,
+        finishReason: String?,
+        maxTokens: Int,
+        rawLen: Int,
+        extractStep: Int?,
+        rawText: String
+    ) {
+        val dir = context.getExternalFilesDir(null) ?: return
+        val file = File(dir, "ai-last-response.txt")
+        val sb = StringBuilder()
+        sb.append("finish_reason=").append(finishReason ?: "null").append('\n')
+        sb.append("maxTokens=").append(maxTokens).append('\n')
+        sb.append("raw_len=").append(rawLen).append('\n')
+        sb.append("extract_step=").append(extractStep ?: "null").append('\n')
+        sb.append(rawText.take(4000))
+        file.writeText(sb.toString())
     }
 
     fun followUpSingleQuestion(
@@ -211,7 +306,10 @@ object ShirohaAiClient {
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
             modelName = modelName,
-            systemPrompt = AiPrompts.AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT,
+            systemPrompt = renderSingleQuestionPrompt(
+                com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("follow_up") ?: AiPrompts.AI_SINGLE_QUESTION_FOLLOW_UP_SYSTEM_PROMPT,
+                question, userAnswer, emptyList()
+            ),
             userPayload = JSONObject()
                 .put("task", "follow_up_single_question")
                 .put("outputFormat", singleQuestionFollowUpOutputContract())
@@ -246,7 +344,7 @@ object ShirohaAiClient {
                 apiBaseUrl = apiBaseUrl,
                 apiKey = apiKey,
                 modelName = modelName,
-                systemPrompt = AiPrompts.AI_REFACTOR_SYSTEM_PROMPT,
+                systemPrompt = com.yiqiu.shirohaquiz.state.QuizRepository.aiPromptOverride("refactor") ?: AiPrompts.AI_REFACTOR_SYSTEM_PROMPT,
                 userPayload = JSONObject()
                     .put("task", "refactor_questions")
                     .put("requestedMode", mode)
@@ -320,35 +418,179 @@ object ShirohaAiClient {
         )
     }
 
+    /** 调用 OpenAI 兼容的 /embeddings 接口，按批请求向量。 */
+    fun embedTexts(
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        texts: List<String>,
+        inputType: String? = null,
+        batchSize: Int = 8,
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+    ): List<FloatArray> {
+        validateConfig(apiBaseUrl, apiKey, modelName)
+        if (texts.isEmpty()) return emptyList()
+        val chatUrl = AiEndpointPolicy.endpoint(apiBaseUrl)
+        val embedPath = chatUrl.encodedPath.replace("/chat/completions", "/embeddings")
+        val url = chatUrl.newBuilder().encodedPath(embedPath).build()
+        val client = AiEndpointPolicy.client(url, timeoutSeconds.coerceIn(15, 180) * 1000L)
+        val out = ArrayList<FloatArray>(texts.size)
+        val batches = texts.chunked(batchSize)
+        batches.forEachIndexed { batchIndex, batch ->
+            val batchNo = batchIndex + 1
+            val totalBatches = batches.size
+            var lastError: Throwable? = null
+            val batchVecs: List<FloatArray> = runCatching {
+                var attemptVecs: List<FloatArray>? = null
+                for (attempt in 1..3) {
+                    try {
+                        val body = JSONObject()
+                            .put("model", modelName.trim())
+                            .put("input", JSONArray().also { arr -> batch.forEach { arr.put(it) } })
+                        if (inputType != null && modelName.trim().startsWith("nvidia/")) body.put("input_type", inputType)
+                        val request = AiEndpointPolicy.request(url, apiKey)
+                            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                            .build()
+                        val (code, text) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+                        if (code !in 200..299) throw IllegalStateException(formatHttpError(code, text))
+                        val arr = JSONObject(text).optJSONArray("data")
+                            ?: throw IllegalStateException("向量接口没有返回 data，请确认模型支持 /embeddings。")
+                        val vecs = ArrayList<FloatArray>(batch.size)
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val vec = obj.optJSONArray("embedding") ?: continue
+                            val f = FloatArray(vec.length()) { idx -> vec.optDouble(idx, 0.0).toFloat() }
+                            vecs.add(f)
+                        }
+                        attemptVecs = vecs
+                        break
+                    } catch (e: IOException) {
+                        lastError = e
+                        if (attempt >= 3) throw e
+                        Thread.sleep(attempt * 1000L)
+                    }
+                }
+                attemptVecs ?: throw IllegalStateException("未获取到向量")
+            }.getOrElse {
+                throw IllegalStateException("网络中断（第 $batchNo/$totalBatches 批失败，已成功 ${out.size} 块）。可再点一次继续，会从断点接着补。")
+            }
+            out.addAll(batchVecs)
+        }
+        return out
+    }
+
+    /** 调用 OpenAI 兼容的 /models 接口，获取可用模型列表。 */
+    fun listModels(
+        apiBaseUrl: String,
+        apiKey: String,
+        timeoutSeconds: Int = 20
+    ): List<String> {
+        checkAiInput(apiBaseUrl.isNotBlank()) { "请先填写 API 地址。" }
+        val chatUrl = AiEndpointPolicy.endpoint(apiBaseUrl)
+        val modelsPath = chatUrl.encodedPath.replace("/chat/completions", "/models")
+        val url = chatUrl.newBuilder().encodedPath(modelsPath).build()
+        val client = AiEndpointPolicy.client(url, timeoutSeconds.coerceIn(15, 60) * 1000L)
+        val request = AiEndpointPolicy.request(url, apiKey).get().build()
+        val (code, text) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+        if (code !in 200..299) throw IllegalStateException(formatHttpError(code, text))
+        val arr = JSONObject(text).optJSONArray("data")
+            ?: throw IllegalStateException("模型接口没有返回 data 字段，请确认地址以 /v1 结尾且服务商支持 GET /models。")
+        val ids = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) {
+            val id = arr.optJSONObject(i)?.optString("id").orEmpty().trim()
+            if (id.isNotEmpty()) ids.add(id)
+        }
+        if (ids.isEmpty()) throw IllegalStateException("接口返回的模型列表为空。")
+        return ids.toList()
+    }
+
+    /**
+     * 保存后润色：在保持结论不变的前提下补机制与鉴别点，返回纯文本正文。
+     * 仅当用户在设置里填了「润色模型」时才会被调用。
+     */
+    fun polishAnalysis(
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        questionText: String,
+        optionsText: String,
+        answerText: String,
+        draft: String,
+        timeoutSeconds: Int = 120
+    ): String {
+        validateConfig(apiBaseUrl, apiKey, modelName)
+        val system = """
+你是医学考试解析的润色助手。输入是一道题与一份已有解析草稿，你要在【不改变结论】的前提下把它写得更清楚。
+要求：
+1. 每个选项单独占一行，格式「A. 选项：对/错 — 理由」；不要把选项连成一段。
+2. 补充：机制的靶点或通路、临床用途或禁忌、以及最容易被混淆的点。
+3. 与草稿结论冲突时以草稿结论为准，不要自行改答案。
+4. 180–360 字，纯文本，禁止 LaTeX 标记，不写套话与免责声明。
+5. 只输出解析正文本身，不要输出 JSON、标题或解释。
+"""
+        val payload = JSONObject()
+            .put("question", questionText)
+            .put("options", optionsText)
+            .put("answer", answerText)
+            .put("draft", draft)
+            .toString()
+        return requestChatCompletion(
+            apiBaseUrl = apiBaseUrl,
+            apiKey = apiKey,
+            modelName = modelName,
+            systemPrompt = system.trimIndent(),
+            userPayload = payload,
+            timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+            maxTokens = 1200
+        ).trim()
+    }
+
     private fun requestChatCompletion(
         apiBaseUrl: String,
         apiKey: String,
         modelName: String,
         systemPrompt: String,
-        userPayload: String,
+        userPayload: Any,
         timeoutSeconds: Int,
-        maxTokens: Int? = null
+        maxTokens: Int? = null,
+        finishReasonOut: MutableList<String?>? = null,
+        enableStream: Boolean = false
     ): String {
         val endpoint = AiEndpointPolicy.endpoint(apiBaseUrl)
-        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000
-        val client = AiEndpointPolicy.client(endpoint, timeoutMillis.toLong())
+        val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000L
+        val client = AiEndpointPolicy.client(endpoint, timeoutMillis)
 
-        return try {
-            val body = JSONObject()
-                .put("model", modelName.trim())
-                .put("temperature", 0.1)
-                .put(
-                    "messages",
-                    JSONArray()
-                        .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
-                        .put(JSONObject().put("role", "user").put("content", userPayload))
-                )
-            if (maxTokens != null) body.put("max_tokens", maxTokens)
+        val body = JSONObject()
+            .put("model", modelName.trim())
+            .put("temperature", 0.1)
+            .put(
+                "messages",
+                JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", systemPrompt.trim()))
+                    .put(JSONObject().put("role", "user").put("content", userPayload))
+            )
+        // userPayload 可能是 String（纯文本）或 JSONArray（多模态），直接透传
+        if (maxTokens != null) body.put("max_tokens", maxTokens)
+        if (enableStream) body.put("stream", true)
 
-            val request = AiEndpointPolicy.request(endpoint, apiKey)
-                .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-            val (code, responseText) = client.newCall(request).execute().use {
+        val request = AiEndpointPolicy.request(endpoint, apiKey)
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        if (!enableStream) {
+            return executeNonStream(client, request, finishReasonOut)
+        }
+
+        return executeStream(client, request, timeoutSeconds, finishReasonOut)
+    }
+
+    private fun executeNonStream(
+        client: okhttp3.OkHttpClient,
+        request: okhttp3.Request,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        fun runOnce(req: okhttp3.Request): String {
+            val (code, responseText) = client.newCall(req).execute().use {
                 it.code to it.body?.string().orEmpty()
             }
 
@@ -357,19 +599,36 @@ object ShirohaAiClient {
             }
 
             val response = JSONObject(responseText)
-            val choices = response.optJSONArray("choices") ?: JSONArray()
-            val first = choices.optJSONObject(0)
-                ?: throw IllegalStateException("AI 接口没有返回 choices，请检查模型名称或接口兼容性。")
-            val message = first.optJSONObject("message")
-            val content = message?.optString("content").orEmpty()
+            val choices = response.getJSONArray("choices")
+            val first = choices.getJSONObject(0)
+            val message = first.getJSONObject("message")
+            var content = message.optString("content").ifBlank { null }
+            // 回退：content 为空时尝试用 reasoning_content
+            if (content.isNullOrBlank()) {
+                content = message.optString("reasoning_content").ifBlank { null }
+            }
+            content = content ?: ""
+            finishReasonOut?.add(
+                first.optString("finish_reason").takeIf { it.isNotBlank() }
+                    ?: message?.optString("finish_reason")?.takeIf { it.isNotBlank() }
+            )
             if (content.isBlank()) {
                 throw IllegalStateException("AI 接口返回内容为空，请检查模型是否支持 chat/completions。")
             }
-            content
+            return content
+        }
+
+        return try {
+            runOnce(request)
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("AI 请求超时，请检查网络或适当调大超时秒数。", error)
+            // 超时重试 1 次：重新构造请求，不复用已读流；4xx/5xx 不重试
+            try {
+                runOnce(request.newBuilder().build())
+            } catch (error2: SocketTimeoutException) {
+                throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error2)
+            }
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
@@ -377,6 +636,144 @@ object ShirohaAiClient {
         } catch (error: JSONException) {
             throw IllegalStateException("AI 接口返回格式无法解析，请确认接口是否兼容 OpenAI chat/completions。", error)
         }
+    }
+
+    private fun executeStream(
+        client: okhttp3.OkHttpClient,
+        request: okhttp3.Request,
+        timeoutSeconds: Int,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        var state = StreamState.STREAMING
+        var accumulatedText = StringBuilder()
+        var jsonBuffer = StringBuilder()
+        var lastDeltaTime = System.currentTimeMillis()
+        var fallbackTriggered = false
+        var abortCalled = false
+
+        val timeoutMs = 5000L
+
+        try {
+            client.newCall(request).execute().use { response ->
+                if (response.code !in 200..299) {
+                    throw IllegalStateException(formatHttpError(response.code, response.body?.string().orEmpty()))
+                }
+
+                val contentType = response.header("Content-Type") ?: ""
+                if (!contentType.startsWith("text/event-stream")) {
+                    return executeFallback(client, request, "响应非 SSE: $contentType", finishReasonOut)
+                }
+
+                val body = response.body ?: throw IllegalStateException("响应体为空")
+                val source = body.source()
+
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isBlank()) continue
+
+                    if (!line.startsWith("data:")) continue
+                    val data = line.substring(5).trim()
+                    if (data == "[DONE]") {
+                        if (state == StreamState.WAITING_DONE) {
+                            state = StreamState.DONE
+                            break
+                        } else if (state == StreamState.JSON_BUFFERING) {
+                            state = StreamState.DONE
+                            break
+                        }
+                        continue
+                    }
+
+                    lastDeltaTime = System.currentTimeMillis()
+
+                    val sseJson = try { JSONObject(data) } catch (e: JSONException) { continue }
+                    val choices = sseJson.getJSONArray("choices")
+                    val first = choices.getJSONObject(0)
+                    val delta = first.getJSONObject("delta")
+                    var content = delta.optString("content").ifBlank { null }
+                    // 回退：content 为空时尝试用 reasoning_content
+                    if (content.isNullOrBlank()) {
+                        content = delta.optString("reasoning_content").ifBlank { null }
+                    }
+                    if (content.isNullOrBlank()) continue
+
+                    when (state) {
+                        StreamState.STREAMING -> {
+                            if (content == "<<<JSON>>>") {
+                                state = StreamState.JSON_BUFFERING
+                                jsonBuffer.clear()
+                            } else {
+                                accumulatedText.append(content)
+                            }
+                        }
+                        StreamState.JSON_BUFFERING -> {
+                            jsonBuffer.append(content)
+                            if (content.contains("<<<END>>>")) {
+                                state = StreamState.WAITING_DONE
+                            }
+                        }
+                        StreamState.WAITING_DONE -> {
+                        }
+                        StreamState.IDLE, StreamState.DONE, StreamState.ERROR, StreamState.FAILED -> {
+                            // 这些状态下不应收到 delta，忽略或记录
+                        }
+                    }
+                }
+
+                if (state == StreamState.DONE) {
+                    val jsonStr = jsonBuffer.toString().trim()
+                        .removePrefix("<<<JSON>>>")
+                        .removeSuffix("<<<END>>>")
+                        .trim()
+                    val jsonObj = try { JSONObject(jsonStr) } catch (e: JSONException) { null }
+                    if (jsonObj != null) {
+                        finishReasonOut?.add(jsonObj.optString("finish_reason").takeIf { it.isNotBlank() })
+                        return jsonObj.toString()
+                    }
+                    return accumulatedText.toString()
+                }
+
+                if (state != StreamState.DONE && !fallbackTriggered) {
+                    fallbackTriggered = true
+                    throw IllegalStateException("流式异常终止: state=$state, 触发降级")
+                }
+                return accumulatedText.toString()
+            }
+        } catch (error: IllegalStateException) {
+            if (error.message?.contains("流式异常") == true || error.message?.contains("触发降级") == true) {
+                if (!fallbackTriggered) {
+                    fallbackTriggered = true
+                    return executeFallback(client, request, error.message ?: "流式异常", finishReasonOut)
+                }
+            }
+            throw error
+        } catch (error: SocketTimeoutException) {
+            return executeFallback(client, request, "流式超时: ${error.message}", finishReasonOut)
+        } catch (error: IOException) {
+            return executeFallback(client, request, "流式 IO 错误: ${error.message}", finishReasonOut)
+        }
+    }
+
+    private fun executeFallback(
+        client: okhttp3.OkHttpClient,
+        originalRequest: okhttp3.Request,
+        reason: String,
+        finishReasonOut: MutableList<String?>?
+    ): String {
+        val originalBody = originalRequest.body?.let { body ->
+            val buffer = okio.Buffer()
+            body.writeTo(buffer)
+            buffer.readUtf8()
+        } ?: "{}"
+        val jsonBody = try { JSONObject(originalBody) } catch (e: JSONException) { JSONObject() }
+        jsonBody.remove("stream")
+        jsonBody.put("stream", false)
+
+        val fallbackRequest = originalRequest.newBuilder()
+            .post(jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        return executeNonStream(client, fallbackRequest, finishReasonOut)
     }
 
     private fun validateConfig(apiBaseUrl: String, apiKey: String, modelName: String) {
@@ -452,8 +849,77 @@ object ShirohaAiClient {
         return array
     }
 
+    /**
+     * 将图片列表编码为 Base64 字符串列表
+     * - 跳过不存在或读取失败的图片
+     * - 先按最长边 1024px 等比缩放（createScaledBitmap，保持比例）
+     * - JPEG 质量 70；编码后超 400KB 时降质量重编（循环降到 50）
+     * - 最多取前 2 张
+     */
+    private fun encodeImages(images: List<QuestionImage>): List<String> {
+        val base64List = mutableListOf<String>()
+        var count = 0
+        for (image in images) {
+            if (count >= 2) break
+            val path = image.localPath
+            val file = File(path)
+            if (!file.exists()) continue
+            try {
+                var bitmap = BitmapFactory.decodeFile(path)
+                if (bitmap == null) continue
+                // 先按最长边 1024px 等比缩放
+                val maxSide = maxOf(bitmap.width, bitmap.height)
+                if (maxSide > 1024) {
+                    val scale = 1024.0 / maxSide
+                    bitmap = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
+                }
+                // 编码为 Base64，超 400KB 时降质量重编（最低 50）
+                var quality = 70
+                var bytes: ByteArray
+                while (true) {
+                    val outputStream = java.io.ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+                    bytes = outputStream.toByteArray()
+                    if (bytes.size <= 400_000 || quality <= 50) break
+                    quality = (quality - 10).coerceAtLeast(50)
+                }
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                base64List.add(base64)
+                count++
+            } catch (e: Exception) {
+                // 跳过读取/编码失败的图片
+                continue
+            }
+        }
+        return base64List
+    }
+
+    /**
+     * 构建 user 消息内容：支持纯文本或多模态（文本 + 图片）
+     */
+    private fun buildUserContent(userPayload: String, images: List<QuestionImage>): Any {
+        val base64Images = encodeImages(images)
+        if (base64Images.isEmpty()) {
+            // 无图片：保持原有字符串格式，兼容旧逻辑
+            return userPayload
+        }
+        // 有图片：构造多模态 content 数组
+        val contentArray = JSONArray()
+        // 先放文本
+        contentArray.put(JSONObject().put("type", "text").put("text", userPayload))
+        // 依次追加图片
+        for (base64 in base64Images) {
+            contentArray.put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$base64"))
+            )
+        }
+        return contentArray
+    }
+
     private fun parseReviewSuggestions(content: String): List<AiReviewSuggestion> {
-        val root = JSONObject(extractJsonObject(content))
+        val root = extractJsonObjectOrNull(content)?.let { JSONObject(it) } ?: return emptyList()
         val items = root.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
@@ -510,7 +976,7 @@ object ShirohaAiClient {
     }
 
     private fun parseAnalysisSuggestions(content: String): List<AiAnalysisSuggestion> {
-        val root = JSONObject(extractJsonObject(content))
+        val root = extractJsonObjectOrNull(content)?.let { JSONObject(it) } ?: return emptyList()
         val items = root.optJSONArray("items") ?: JSONArray()
         return (0 until items.length()).mapNotNull { index ->
             val item = items.optJSONObject(index) ?: return@mapNotNull null
@@ -523,8 +989,20 @@ object ShirohaAiClient {
         }
     }
 
-    private fun parseSingleQuestionAnalysis(content: String, fallbackQuestionId: String): AiSingleQuestionAnalysis {
-        val root = JSONObject(extractJsonObject(content))
+    private fun parseSingleQuestionAnalysis(content: String, fallbackQuestionId: String, finishReason: String?): AiSingleQuestionAnalysis {
+        // 处理 content 为字面 "null" 的情况（模型返回 null 被序列化为字符串）
+        val effectiveContent = if (content.trim().equals("null", ignoreCase = true)) "" else content
+        val root = extractJsonObjectOrNull(effectiveContent)?.let { JSONObject(it) } ?: return AiSingleQuestionAnalysis(
+            questionId = fallbackQuestionId,
+            suggestedAnswer = "",
+            matchesLocalAnswer = null,
+            analysis = effectiveContent.trim().ifBlank { "AI 未返回有效解析。" } + "\n（结构化字段缺失，仅正文可用）",
+            confidence = "MEDIUM",
+            needsReview = true,
+            warning = if (finishReason == "length") "输出被截断，已提高长度上限后重试" else "AI 返回非 JSON，仅正文可用",
+            structuredMissing = true,
+            truncated = finishReason == "length"
+        )
         val answerJson = root.optJSONArray("suggestedAnswer")
         val suggestedAnswer = if (answerJson != null) {
             (0 until answerJson.length())
@@ -534,17 +1012,20 @@ object ShirohaAiClient {
         } else {
             root.optString("suggestedAnswer").trim()
         }
+        val missing = suggestedAnswer.isBlank()
         val hasMatchField = root.has("matchesLocalAnswer") && !root.isNull("matchesLocalAnswer")
         val matchesLocalAnswer = if (hasMatchField) root.optBoolean("matchesLocalAnswer") else null
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().ifBlank { "MEDIUM" }
         return AiSingleQuestionAnalysis(
             questionId = root.optString("questionId", fallbackQuestionId).ifBlank { fallbackQuestionId },
-            suggestedAnswer = suggestedAnswer.ifBlank { "无法判断" },
+            suggestedAnswer = suggestedAnswer.takeIf { it.isNotBlank() }.orEmpty(),
             matchesLocalAnswer = matchesLocalAnswer,
             analysis = root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" },
             confidence = confidence,
             needsReview = root.optBoolean("needsReview", confidence == "LOW"),
-            warning = root.optString("warning").trim()
+            warning = root.optString("warning").trim(),
+            structuredMissing = missing,
+            truncated = false
         )
     }
 
@@ -552,7 +1033,13 @@ object ShirohaAiClient {
         content: String,
         fallbackAnalysis: String
     ): AiSingleQuestionFollowUpResult {
-        val root = JSONObject(extractJsonObject(content))
+        val root = extractJsonObjectOrNull(content)?.let { JSONObject(it) } ?: return AiSingleQuestionFollowUpResult(
+            reply = content.trim().ifBlank { "AI 未返回有效追问回复。" } + "\n（结构化字段缺失，仅正文可用）",
+            revisedAnalysis = fallbackAnalysis.trim(),
+            confidence = "LOW",
+            needsReview = true,
+            warning = "AI 返回非 JSON，仅正文可用"
+        )
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().let { value ->
             if (value in setOf("HIGH", "MEDIUM", "LOW")) value else "MEDIUM"
         }
@@ -566,7 +1053,13 @@ object ShirohaAiClient {
     }
 
     private fun parseRefactorResult(content: String): AiRefactorResult {
-        val root = JSONObject(extractJsonObject(content))
+        val root = extractJsonObjectOrNull(content)?.let { JSONObject(it) } ?: return AiRefactorResult(
+            mode = "clean_text",
+            cleanedText = null,
+            cleanedAnswerText = null,
+            questions = emptyList(),
+            notes = listOf("AI 返回非 JSON，仅正文可用")
+        )
         val questionsJson = root.optJSONArray("questions") ?: root.optJSONArray("items") ?: JSONArray()
         val notesJson = root.optJSONArray("notes") ?: JSONArray()
         val notes = (0 until notesJson.length())
@@ -779,18 +1272,47 @@ object ShirohaAiClient {
         return clean.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
     }
 
-    private fun extractJsonObject(content: String): String {
+    private fun extractJsonObjectOrNull(content: String): String? {
         val clean = content.trim()
-            .removePrefix("```json")
-            .removePrefix("```")
-            .removeSuffix("```")
-            .trim()
-        val start = clean.indexOf('{')
-        val end = clean.lastIndexOf('}')
-        if (start < 0 || end <= start) {
-            throw IllegalStateException("AI 返回内容不是有效 JSON。")
-        }
-        return clean.substring(start, end + 1)
+        // ① 原文直接可解析
+        return runCatching {
+            JSONObject(clean); lastExtractStep = 1; clean
+        }.getOrNull()
+            // ② 去掉 ```json / ``` 围栏再解析
+            ?: runCatching {
+                val c = clean.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                JSONObject(c); lastExtractStep = 2; c
+            }.getOrNull()
+            // ③ 从第一个 { 做花括号配对，取第一个完整 JSON 对象；若不闭合，末尾补足缺失的 } 再尝试（只补括号，不臆造字段）
+            ?: runCatching {
+                val start = clean.indexOf('{')
+                if (start < 0) {
+                    lastExtractStep = null
+                    return@runCatching null
+                }
+                var depth = 0
+                var lastOpen = -1
+                for (i in start until clean.length) {
+                    when (clean[i]) {
+                        '{' -> { depth++; lastOpen = i }
+                        '}' -> depth--
+                        else -> {}
+                    }
+                    if (depth == 0) {
+                        lastExtractStep = 3
+                        return@runCatching clean.substring(start, i + 1)
+                    }
+                }
+                if (depth > 0) {
+                    val completed = clean.substring(start) + "}".repeat(depth)
+                    JSONObject(completed); lastExtractStep = 3; completed
+                } else {
+                    lastExtractStep = null
+                    null
+                }
+            }.getOrNull()
+            // ④ 失败：返回 null，由调用点降级为纯文本展示，不再整体报错
+            ?: runCatching { lastExtractStep = null; null }.getOrNull()
     }
 
     private fun reviewOutputContract(): JSONObject {
