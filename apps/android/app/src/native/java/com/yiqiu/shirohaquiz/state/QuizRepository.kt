@@ -8087,7 +8087,7 @@ private var appContext: Context? = null
     }
 
     /** 按题干+选项去重：归一化题干(去空白/LaTeX) + 选项文本拼接做 key，仅保留首次出现 */
-    private fun dedupeQuestions(questions: List<Question>): List<Question> {
+    internal fun dedupeQuestions(questions: List<Question>): List<Question> {
         val seen = mutableSetOf<String>()
         val result = mutableListOf<Question>()
         var dropped = 0
