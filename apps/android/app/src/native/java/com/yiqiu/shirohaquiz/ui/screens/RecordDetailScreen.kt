@@ -31,7 +31,7 @@ import com.yiqiu.shirohaquiz.state.StudyQuestionResult
 import com.yiqiu.shirohaquiz.state.StudyRecord
 import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
-import com.yiqiu.shirohaquiz.ui.components.LatexTextOrFallback
+import com.yiqiu.shirohaquiz.ui.text.latex.LatexTextOrFallback
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.QuestionImagesBlock
 import com.yiqiu.shirohaquiz.ui.components.ShirohaHeader
