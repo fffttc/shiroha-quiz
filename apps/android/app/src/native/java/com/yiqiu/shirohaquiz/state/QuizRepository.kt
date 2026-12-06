@@ -53,6 +53,7 @@ import kotlin.text.Regex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 

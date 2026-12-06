@@ -42,6 +42,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AiAnalysisFillPanel(
@@ -57,7 +58,6 @@ fun AiAnalysisFillPanel(
 
     val ctx = LocalContext.current
     val qid = question.id
-    // 直接读取应用级流式状态，Compose 自动观察 mutableStateMapOf 变化并重组
     val isRunning by remember(qid) {
         mutableStateOf(QuizRepository.streamRunning[qid] ?: false)
     }
@@ -66,10 +66,8 @@ fun AiAnalysisFillPanel(
     }
     var suggestion by remember(qid) { mutableStateOf<String?>(null) }
     var errorText by remember(qid) { mutableStateOf<String?>(null) }
-    // 8 秒兜底定时器
     var fallbackTimer by remember(qid) { mutableStateOf<Job?>(null) }
 
-    // 组件卸载或 qid 变化时取消兜底定时器，防止内存泄漏
     DisposableEffect(qid) {
         onDispose {
             fallbackTimer?.cancel()
@@ -111,9 +109,7 @@ fun AiAnalysisFillPanel(
                     else -> {
                         errorText = null
                         suggestion = null
-                        // 取消旧的兜底定时器
                         fallbackTimer?.cancel()
-                        // 调用应用级流式补解析
                         QuizRepository.startStreamAnalysis(
                             context = ctx,
                             question = draftQuestion,
@@ -123,12 +119,11 @@ fun AiAnalysisFillPanel(
                             modelName = modelName,
                             timeoutSeconds = QuizRepository.aiTimeoutSeconds
                         )
-                        // 8 秒兜底：若流式启动后 streamText 仍为空，回落到旧批量路径
-                        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+                        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
                         fallbackTimer = scope.launch {
                             delay(8000)
                             if (QuizRepository.streamRunning[qid] == true && QuizRepository.streamText[qid].isNullOrBlank()) {
-                                runFallback(ctx, draftQuestion, bankId ?: "")
+                                runFallback(ctx, draftQuestion, bankId ?: "", errorText, suggestion)
                             }
                         }
                     }
@@ -137,7 +132,6 @@ fun AiAnalysisFillPanel(
         )
     }
 
-    // 优先显示流式增量文本，其次显示已落库的 personalAnalysis，最后显示本地 suggestion
     val displayText = streamText.takeIf { it.isNotBlank() }
         ?: question.personalAnalysis?.takeIf { it.isNotBlank() }
         ?: suggestion
@@ -160,55 +154,109 @@ fun AiAnalysisFillPanel(
         )
     }
     }
+}
 
-    // 旧批量路径兜底（不改原逻辑，仅在流式失败/超时时调用）
-    fun runFallback(ctx: Context, draftQuestion: Question, bankId: String) {
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
-        scope.launch {
-            val apiBaseUrl = QuizRepository.aiApiBaseUrl
-            val apiKey = QuizRepository.aiApiKey
-            val modelName = QuizRepository.aiModelName
-            val result = runCatching {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    ShirohaAiClient.generateAnalysis(
-                        apiBaseUrl = apiBaseUrl,
-                        apiKey = apiKey,
-                        modelName = modelName,
-                        questions = listOf(draftQuestion),
-                        timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                    ).firstOrNull()
-                }
+@Composable
+private fun AiAnalysisSuggestionCard(
+    analysis: String,
+    onApply: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ShirohaRadius.Lg),
+        color = ShirohaColors.CardWhite68,
+        border = BorderStroke(ShirohaDimens.Hairline, ShirohaColors.LineSoft)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "AI 建议解析",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = analysis,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "AI 结果只存为个人补解析，不会改动题库原解析。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionPillButton(
+                    icon = Icons.Rounded.CheckCircle,
+                    text = "保存为个人补解析",
+                    primary = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    fillWidthContent = true,
+                    onClick = onApply
+                )
             }
-            result.onSuccess { item ->
-                val text = item?.analysis.orEmpty().trim()
-                if (text.isBlank()) {
-                    errorText = "AI 没有返回可用解析。"
-                } else {
-                    suggestion = text
-                    if (bankId.isNotBlank()) {
-                        runCatching {
-                            QuizRepository.updateQuestion(ctx, bankId, question.copy(personalAnalysis = text))
-                        }
+        }
+    }
+}
+}
+
+private fun runFallback(
+    ctx: Context,
+    draftQuestion: Question,
+    bankId: String,
+    errorText: MutableState<String?>,
+    suggestion: MutableState<String?>
+) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    scope.launch {
+        val apiBaseUrl = QuizRepository.aiApiBaseUrl
+        val apiKey = QuizRepository.aiApiKey
+        val modelName = QuizRepository.aiModelName
+        val result = runCatching {
+            withContext(Dispatchers.IO) {
+                ShirohaAiClient.generateAnalysis(
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    questions = listOf(draftQuestion),
+                    timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                ).firstOrNull()
+            }
+        }
+        result.onSuccess { item ->
+            val text = item?.analysis.orEmpty().trim()
+            if (text.isBlank()) {
+                errorText.value = "AI 没有返回可用解析。"
+            } else {
+                suggestion.value = text
+                if (bankId.isNotBlank()) {
+                    runCatching {
+                        QuizRepository.updateQuestion(ctx, bankId, draftQuestion.copy(personalAnalysis = text))
                     }
                     val polishModel = QuizRepository.aiPolishModel
                     if (text.isNotBlank() && bankId.isNotBlank() && polishModel.isNotBlank()) {
-                        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate).launch {
+                        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
                             runCatching {
-                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                withContext(Dispatchers.IO) {
                                     ShirohaAiClient.polishAnalysis(
                                         apiBaseUrl = QuizRepository.aiApiBaseUrl,
                                         apiKey = QuizRepository.aiApiKey,
                                         modelName = polishModel,
-                                        questionText = question.question,
-                                        optionsText = question.options.joinToString("\n") { "${it.key}. ${it.text}" },
-                                        answerText = question.answer.joinToString(" "),
+                                        questionText = draftQuestion.question,
+                                        optionsText = draftQuestion.options.joinToString("\n") { "${it.key}. ${it.text}" },
+                                        answerText = draftQuestion.answer.joinToString(" "),
                                         draft = text
                                     )
                                 }
                             }.onSuccess { polished ->
                                 if (polished.isNotBlank()) {
                                     runCatching {
-                                        QuizRepository.updateQuestion(ctx, bankId, question.copy(personalAnalysis = polished))
+                                        QuizRepository.updateQuestion(ctx, bankId, draftQuestion.copy(personalAnalysis = polished))
                                     }
                                 }
                             }
@@ -216,8 +264,57 @@ fun AiAnalysisFillPanel(
                     }
                 }
             }.onFailure { error ->
-                errorText = error.message ?: "请检查接口配置或网络。"
+                errorText.value = error.message ?: "请检查接口配置或网络。"
             }
         }
     }
+}
+
+@Composable
+private fun AiAnalysisSuggestionCard(
+    analysis: String,
+    onApply: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(ShirohaRadius.Lg),
+        color = ShirohaColors.CardWhite68,
+        border = BorderStroke(ShirohaDimens.Hairline, ShirohaColors.LineSoft)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "AI 建议解析",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = analysis,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "AI 结果只存为个人补解析，不会改动题库原解析。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(modifier = Modifier.fillMaxWidth()) {
+                ActionPillButton(
+                    icon = Icons.Rounded.CheckCircle,
+                    text = "保存为个人补解析",
+                    primary = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                    fillWidthContent = true,
+                    onClick = onApply
+                )
+            }
+        }
+    }
+}
 }
