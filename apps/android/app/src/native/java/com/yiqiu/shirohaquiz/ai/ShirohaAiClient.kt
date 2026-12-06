@@ -570,6 +570,10 @@ object ShirohaAiClient {
         // userPayload 可能是 String（纯文本）或 JSONArray（多模态），直接透传
         if (maxTokens != null) body.put("max_tokens", maxTokens)
         if (enableStream) body.put("stream", true)
+        // nemotron 系列模型关闭推理链，避免推理链吃掉 max_tokens 并导致截断；其它模型不加（避免不支持的模型报 400）
+        if (modelName.lowercase().contains("nemotron")) {
+            body.put("chat_template_kwargs", JSONObject().put("thinking", false))
+        }
 
         val request = AiEndpointPolicy.request(endpoint, apiKey)
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
