@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
@@ -97,11 +98,17 @@ fun AiAnalysisFillPanel(
                         scope.launch {
                             val result = runCatching {
                                 withContext(Dispatchers.IO) {
+                                    // 导入页补解析：接入知识库片段（拿不到时传空列表，不抛异常）
+                                    val snippets = KnowledgeRetrieval.snippets(
+                                        ctx, draftQuestion, selectedAnswer,
+                                        subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
+                                    )
                                     ShirohaAiClient.generateAnalysis(
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
                                         modelName = modelName,
                                         questions = listOf(draftQuestion),
+                                        knowledgeSnippets = snippets,
                                         timeoutSeconds = QuizRepository.aiTimeoutSeconds
                                     ).firstOrNull()
                                 }
