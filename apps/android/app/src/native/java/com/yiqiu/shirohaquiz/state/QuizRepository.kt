@@ -8086,7 +8086,7 @@ private var appContext: Context? = null
         return dedupeQuestions(questions)
     }
 
-    /** 按题干+选项去重：归一化题干(去空白/LaTeX) + 选项文本拼接做 key，仅保留首次出现 */
+    /** 按题干+选项+答案去重：归一化题干(去空白/LaTeX) + 选项文本拼接 + 答案排序拼接做 key，仅保留首次出现 */
     internal fun dedupeQuestions(questions: List<Question>): List<Question> {
         val seen = mutableSetOf<String>()
         val result = mutableListOf<Question>()
@@ -8115,7 +8115,9 @@ private var appContext: Context? = null
         val opts = q.options
             .sortedBy { it.key }
             .joinToString("|") { it.text.trim() }
-        return "$stem||$opts"
+        // 答案：排序拼接（防止题干相同、选项相同、但答案不同的题被误合并）
+        val ans = q.answer.sorted().joinToString(",")
+        return "$stem||$opts||$ans"
     }
 
     private fun optionKeyForIndex(index: Int): String {
