@@ -100,7 +100,7 @@ fun AiAnalysisFillPanel(
                                 withContext(Dispatchers.IO) {
                                     // 导入页补解析：接入知识库片段（拿不到时传空列表，不抛异常）
                                     val snippets = KnowledgeRetrieval.snippets(
-                                        ctx, draftQuestion, selectedAnswer,
+                                        ctx, draftQuestion, emptyList(),
                                         subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
                                     )
                                     ShirohaAiClient.generateAnalysis(
