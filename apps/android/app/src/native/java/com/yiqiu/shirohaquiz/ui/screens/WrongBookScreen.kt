@@ -680,7 +680,6 @@ fun WrongBookScreen(
 
             }
             }
-        }
 
         if (wrongBook.isNotEmpty()) {
             if (filteredEntries.isEmpty()) {
