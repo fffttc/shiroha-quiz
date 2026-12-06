@@ -153,7 +153,6 @@ fun AiAnalysisFillPanel(
             }
         )
     }
-    }
 }
 
 @Composable
@@ -202,7 +201,6 @@ private fun AiAnalysisSuggestionCard(
             }
         }
     }
-}
 }
 
 private fun runFallback(
@@ -316,5 +314,4 @@ private fun AiAnalysisSuggestionCard(
             }
         }
     }
-}
 }
