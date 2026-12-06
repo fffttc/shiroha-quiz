@@ -224,7 +224,6 @@ object ShirohaAiClient {
                 question.images
             ),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
-            maxTokens = 6000,
             finishReasonOut = finishReason
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
@@ -232,7 +231,7 @@ object ShirohaAiClient {
             writeAiDiagnosis(
                 context = context,
                 finishReason = finishReason.firstOrNull(),
-                maxTokens = 8000,
+                maxTokens = -1,
                 rawLen = content.length,
                 extractStep = lastExtractStep,
                 rawText = content
@@ -989,7 +988,7 @@ object ShirohaAiClient {
             analysis = effectiveContent.trim().ifBlank { "AI 未返回有效解析。" } + "\n（结构化字段缺失，仅正文可用）",
             confidence = "MEDIUM",
             needsReview = true,
-            warning = if (finishReason == "length") "输出被截断，已提高长度上限后重试" else "AI 返回非 JSON，仅正文可用",
+            warning = if (finishReason == "length") "输出被截断，请重试" else "AI 返回非 JSON，仅正文可用",
             structuredMissing = true,
             truncated = finishReason == "length"
         )
