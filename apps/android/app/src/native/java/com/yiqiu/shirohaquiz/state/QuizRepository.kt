@@ -467,6 +467,14 @@ object QuizRepository {
         private set
     var aiRefactorMaxChars by mutableStateOf(30000)
         private set
+
+    /** 应用级协程作用域：用于跨页面生命周期的流式 AI 补解析，切屏/重建不取消。 */
+    val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** 流式补解析进行中标记：key=questionId，value=true 表示正在进行中。 */
+    val streamRunning = mutableStateMapOf<String, Boolean>()
+    /** 流式补解析实时增量文本：key=questionId，value=已收到的增量文本。 */
+    val streamText = mutableStateMapOf<String, String>()
+
     val practiceSessionResults = mutableStateMapOf<String, Boolean>()
     val practiceAnswerResults = mutableStateMapOf<String, StudyQuestionResult>()
     /** 本次进入练习是否由「上次未完成进度」恢复而来（界面据此显示提示条）。 */
@@ -2793,6 +2801,51 @@ private var appContext: Context? = null
         aiMissingAnswerReferenceEnabled = false
         persist()
         return true
+    }
+
+    /**
+     * 在应用级 scope 里启动单题流式补解析，切屏/重建不取消；增量文本实时写入 streamText；
+     * 完成后 parse 结果并 updateQuestion 落 personalAnalysis；失败/完成都在 finally 里置 streamRunning[questionId]=false。
+     */
+    fun startStreamAnalysis(
+        context: Context,
+        question: Question,
+        bankId: String,
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        timeoutSeconds: Int = aiTimeoutSeconds
+    ) {
+        appContext = context.applicationContext
+        val qid = question.id
+        streamRunning[qid] = true
+        streamText[qid] = ""
+        aiScope.launch {
+            try {
+                val result = ShirohaAiClient.analyzeSingleQuestion(
+                    context = context.applicationContext,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    question = question,
+                    userAnswer = emptyList(),
+                    knowledgeSnippets = emptyList(),
+                    timeoutSeconds = timeoutSeconds,
+                    onDelta = { delta ->
+                        streamText[qid] = streamText[qid]!! + delta
+                    }
+                )
+                val text = result.analysis.trim()
+                if (text.isNotBlank()) {
+                    val updatedQuestion = question.copy(personalAnalysis = text)
+                    updateQuestion(context.applicationContext, bankId, updatedQuestion)
+                }
+            } catch (e: Exception) {
+                // 错误不阻塞主流程，保留已收到的增量文本供用户查看
+            } finally {
+                streamRunning[qid] = false
+            }
+        }
     }
 
     fun isAiConfigured(): Boolean {
