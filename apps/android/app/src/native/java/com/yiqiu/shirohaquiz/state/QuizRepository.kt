@@ -8083,7 +8083,7 @@ private var appContext: Context? = null
                 add(parseQuestion(questionJson))
             }
         }
-        return dedupeQuestions(questions)
+        return questions
     }
 
     /** 按题干+选项+答案去重：归一化题干(去空白/LaTeX) + 选项文本拼接 + 答案排序拼接做 key，仅保留首次出现 */
