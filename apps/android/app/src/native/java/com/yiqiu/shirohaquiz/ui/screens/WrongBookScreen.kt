@@ -22,7 +22,6 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -78,8 +77,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.collections.groupBy
-import kotlin.collections.groupBy
 
 private enum class WrongBookFilter(val label: String) {
     NOT_MASTERED("未掌握"),
@@ -102,46 +99,6 @@ private enum class WrongBookReviewCountMode(val label: String) {
 
 private const val WRONG_BOOK_PAGE_SCOPE_ALL = "all"
 private const val WRONG_BOOK_PAGE_SCOPE_BANK_PREFIX = "bank:"
-
-/** 错题分组数据：书名 -> 章节 -> 错题列表 */
-private data class WrongBookGroup(
-    val bookName: String,
-    val chapters: List<WrongBookChapter>
-) {
-    val totalCount: Int get() = chapters.sumOf { it.entries.size }
-}
-
-/** 章节分组数据：章节名 -> 错题列表 */
-private data class WrongBookChapter(
-    val chapterName: String,
-    val entries: List<WrongQuestionEntry>
-) {
-    val notMasteredCount: Int get() = entries.count { it.status != WrongStatus.MASTERED.label }
-    val masteredCount: Int get() = entries.count { it.status == WrongStatus.MASTERED.label }
-}
-
-/** 将错题按 bookName -> category 分组，书名字典序，章节内保持原排序 */
-private fun buildWrongBookGroups(
-    entries: List<WrongQuestionEntry>,
-    banks: List<QuizBank>
-): List<WrongBookGroup> {
-    val bankMap = banks.associateBy { it.id }
-    return entries
-        .groupBy { entry ->
-            val bank = bankMap[entry.bankId]
-            bank?.bookName?.ifBlank { bank?.groupName ?: DEFAULT_BANK_GROUP_NAME } ?: DEFAULT_BANK_GROUP_NAME
-        }
-        .map { (bookName, bookEntries) ->
-            val chapters = bookEntries
-                .groupBy { it.question.category.ifBlank { "未分章" } }
-                .map { (chapterName, chapterEntries) ->
-                    WrongBookChapter(chapterName, chapterEntries)
-                }
-                .sortedBy { it.chapterName }
-            WrongBookGroup(bookName, chapters)
-        }
-        .sortedBy { it.bookName }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -687,105 +644,11 @@ fun WrongBookScreen(
                     GlassCard { NoticeCard("当前筛选下没有错题。") }
                 }
             } else {
-                // 按书名 -> 章节分组展示，默认收起
-                val groups = buildWrongBookGroups(filteredEntries, banks)
-                // 全局展开/收起状态
-                var expandAll by remember { mutableStateOf(false) }
-                // 各分组展开状态，默认收起
-                val groupExpanded = rememberSaveable(groups) { mutableStateMapOf<String, Boolean>() }
-                // 同步全局展开/收起
-                LaunchedEffect(expandAll, groups.size) {
-                    groups.forEach { group ->
-                        groupExpanded[group.bookName] = expandAll
-                    }
-                }
-
-                // 全部展开/收起按钮
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = if (expandAll) "全部收起" else "全部展开",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.weight(1f))
-                        ActionPillButton(
-                            icon = if (expandAll) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            text = if (expandAll) "全部收起" else "全部展开",
-                            primary = false,
-                            modifier = Modifier.height(36.dp),
-                            onClick = { expandAll = !expandAll }
-                        )
-                    }
-                }
-
-                groups.forEach { group ->
-                    val groupKey = group.bookName
-                    val isExpanded = groupExpanded[groupKey] ?: false
-
-                    item {
-                        // 分组标题行
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .shirohaNoRippleClickable { groupExpanded[groupKey] = !isExpanded },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(ShirohaRadius.Md),
-                            color = ShirohaColors.CardWhite86,
-                            border = BorderStroke(1.dp, ShirohaColors.LineSoft)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = if (isExpanded) "收起" else "展开",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = "$groupKey (${group.totalCount}题 · 未掌握${group.chapters.sumOf { it.notMasteredCount }} · 已掌握${group.chapters.sumOf { it.masteredCount }})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (isExpanded) {
-                        group.chapters.forEach { chapter ->
-                            item {
-                                // 章节小标题
-                                Text(
-                                    text = if (chapter.chapterName != "未分章") chapter.chapterName else "（未分章）",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = ShirohaColors.TextSecondary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp, bottom = 4.dp, start = 8.dp)
-                                )
-                            }
-                            chapter.entries.forEach { entry ->
-                                item(
-                                    key = "${entry.bankId}#${entry.question.id}"
-                                ) {
-                                    WrongQuestionPreview(entry)
-                                }
-                            }
-                        }
-                    }
+                items(
+                    items = filteredEntries,
+                    key = { entry -> "${entry.bankId}#${entry.question.id}" }
+                ) { entry ->
+                    WrongQuestionPreview(entry)
                 }
             }
         }
@@ -952,9 +815,10 @@ private fun WrongQuestionPreview(entry: WrongQuestionEntry) {
         if (entry.question.options.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
             entry.question.options.forEach { option ->
-                LatexTextOrFallback(
+                Text(
                     text = "${option.key}. ${option.text}",
-                    style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(4.dp))
             }
