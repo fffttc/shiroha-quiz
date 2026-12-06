@@ -18,7 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,9 +37,11 @@ import com.yiqiu.shirohaquiz.ui.theme.ShirohaDimens
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaRadius
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun AiAnalysisFillPanel(
@@ -62,8 +66,15 @@ fun AiAnalysisFillPanel(
     }
     var suggestion by remember(qid) { mutableStateOf<String?>(null) }
     var errorText by remember(qid) { mutableStateOf<String?>(null) }
-    // 8 秒兜底：若流式启动后 8 秒内无任何增量文本，回落到旧批量路径
-    val fallbackTimer by remember(qid) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    // 8 秒兜底定时器
+    var fallbackTimer by remember(qid) { mutableStateOf<Job?>(null) }
+
+    // 组件卸载或 qid 变化时取消兜底定时器，防止内存泄漏
+    DisposableEffect(qid) {
+        onDispose {
+            fallbackTimer?.cancel()
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -113,7 +124,9 @@ fun AiAnalysisFillPanel(
                             timeoutSeconds = QuizRepository.aiTimeoutSeconds
                         )
                         // 8 秒兜底：若流式启动后 streamText 仍为空，回落到旧批量路径
-                        fallbackTimer = kotlinx.coroutines.Dispatchers.Main.delayedSchedule(8000) {
+                        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+                        fallbackTimer = scope.launch {
+                            delay(8000)
                             if (QuizRepository.streamRunning[qid] == true && QuizRepository.streamText[qid].isNullOrBlank()) {
                                 runFallback(ctx, draftQuestion, bankId ?: "")
                             }

@@ -26,6 +26,7 @@ import com.yiqiu.shirohaquiz.util.LauncherIconSwitcher
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetEntry
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetStatus
 import com.yiqiu.shirohaquiz.util.SafeZipReader
+import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.security.AiApiKeyStore
 import com.yiqiu.shirohaquiz.security.AiKeyConfiguration
 import com.yiqiu.shirohaquiz.security.SecureSecretStore
@@ -49,6 +50,9 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.text.Regex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
