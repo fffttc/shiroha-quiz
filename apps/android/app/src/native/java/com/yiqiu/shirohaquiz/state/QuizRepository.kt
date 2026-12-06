@@ -601,7 +601,8 @@ object QuizRepository {
                     knowledgeSnippets = emptyList(),
                     timeoutSeconds = timeoutSeconds,
                     onDelta = { draft ->
-                        withContext(Dispatchers.Main) {
+                        // 在主线程写入 Compose state，避免跨线程问题
+                        kotlinx.coroutines.MainScope().launch {
                             _analysisDraft[qid] = draft
                         }
                     }

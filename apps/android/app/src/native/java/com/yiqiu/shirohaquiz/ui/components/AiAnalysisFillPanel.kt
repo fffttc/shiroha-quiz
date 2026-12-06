@@ -111,7 +111,9 @@ fun AiAnalysisFillPanel(
         errorText?.takeIf { it.isNotBlank() }?.let { message ->
             NoticeCard("AI 补解析失败：$message", warning = true)
         }
-        displayText?.let { text ->
+        // 优先显示草稿/已落库文本，其次显示本地 suggestion
+        val finalText = displayText ?: (suggestion?.takeIf { it.isNotBlank() })
+        finalText?.let { text ->
             AiAnalysisSuggestionCard(
                 analysis = text,
                 onApply = {
@@ -121,18 +123,6 @@ fun AiAnalysisFillPanel(
                     errorText = null
                 }
             )
-        } else {
-            suggestion?.takeIf { it.isNotBlank() }?.let { text ->
-                AiAnalysisSuggestionCard(
-                    analysis = text,
-                    onApply = {
-                        bankId?.let { bid ->
-                            onSavePersonalAnalysis?.invoke(question, bid)
-                        }
-                        errorText = null
-                    }
-                )
-            }
         }
     }
 }
