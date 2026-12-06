@@ -29,7 +29,7 @@ private enum class StreamState {
     IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
 }
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 120
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 180
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
 private var lastExtractStep: Int? = null
@@ -224,7 +224,7 @@ object ShirohaAiClient {
                 question.images
             ),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
-            maxTokens = 8000,
+            maxTokens = 6000,
             finishReasonOut = finishReason
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
@@ -849,28 +849,31 @@ object ShirohaAiClient {
         val base64List = mutableListOf<String>()
         var count = 0
         for (image in images) {
-            if (count >= 4) break
+            if (count >= 2) break
             val path = image.localPath
             val file = File(path)
             if (!file.exists()) continue
             try {
-                val fileSize = file.length()
                 var bitmap = BitmapFactory.decodeFile(path)
                 if (bitmap == null) continue
-                // 降采样：单图超过 1.5MB 时降采样
-                if (file.length() > 1_500_000) {
-                    val options = BitmapFactory.Options()
-                    options.inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(path, options)
-                    val sampleSize = Math.max(1, Math.sqrt((options.outWidth * options.outHeight).toDouble() / 500000.0).toInt())
-                    options.inJustDecodeBounds = false
-                    options.inSampleSize = sampleSize
-                    bitmap = BitmapFactory.decodeFile(path, options)
+                // 按最长边 1024px 等比缩放
+                val maxSide = maxOf(bitmap.width, bitmap.height)
+                if (maxSide > 1024) {
+                    val scale = 1024.0 / maxSide
+                    bitmap = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
                 }
-                // 编码为 Base64
+                // 编码为 Base64，超 400_000 字节时降质到 50 重编一次
+                var quality = 70
                 val outputStream = java.io.ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream)
-                val base64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+                var bytes = outputStream.toByteArray()
+                if (bytes.size > 400_000) {
+                    quality = 50
+                    outputStream.reset()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+                    bytes = outputStream.toByteArray()
+                }
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 base64List.add(base64)
                 count++
             } catch (e: Exception) {
