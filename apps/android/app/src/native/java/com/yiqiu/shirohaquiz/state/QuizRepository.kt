@@ -1541,6 +1541,8 @@ private var appContext: Context? = null
         sessionScopeType: String? = null,
         sessionScopeName: String? = null
     ): Boolean {
+        // 题序随机由设置决定：顺序模式不打乱，其余模式打乱（保留参数兼容旧调用）
+        val shouldRandomize = preferredPracticeOrderMode != PRACTICE_ORDER_SEQUENTIAL
         val selectedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() }
         val fallbackBank = activeBank()
         val rawItems = when {
@@ -1560,7 +1562,7 @@ private var appContext: Context? = null
         val filteredItems = rawItems.filter { it.question.type in selectedTypes }
         if (filteredItems.isEmpty()) return false
         val count = questionCount.coerceIn(1, filteredItems.size)
-        val selectedItems = if (randomize) {
+        val selectedItems = if (shouldRandomize) {
             val randomizedItems = if (practicePreferUnseenEnabled) {
                 val practicedKeys = practicedQuestionKeys()
                 val (unseenItems, seenItems) = filteredItems.partition { item ->
