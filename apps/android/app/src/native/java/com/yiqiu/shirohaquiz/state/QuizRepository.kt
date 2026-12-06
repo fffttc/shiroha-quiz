@@ -481,6 +481,12 @@ object QuizRepository {
     /** 补解析进行中文本（增量草稿）：key=questionId，value=已收到的增量文本；面板据此实时显示、切屏恢复。 */
     private val _analysisDraft = mutableStateMapOf<String, String>()
     fun analysisDraft(questionId: String): String? = _analysisDraft[questionId]
+    /** 补解析完成结果：key=questionId，value=已落库的 personalAnalysis；面板完成后显示。 */
+    private val _analysisResult = mutableStateMapOf<String, String>()
+    fun analysisResult(questionId: String): String? = _analysisResult[questionId]
+    /** 补解析错误文本：key=questionId，value=错误信息；面板失败时显示。 */
+    private val _analysisError = mutableStateMapOf<String, String>()
+    fun analysisError(questionId: String): String? = _analysisError[questionId]
 
     val practiceSessionResults = mutableStateMapOf<String, Boolean>()
     val practiceAnswerResults = mutableStateMapOf<String, StudyQuestionResult>()
@@ -589,6 +595,8 @@ object QuizRepository {
         appContext = context.applicationContext
         val qid = question.id
         analysisProgress[qid] = true
+        // 开始新解析前清空旧错误
+        _analysisError.remove(qid)
         aiScope.launch {
             try {
                 val result = ShirohaAiClient.analyzeSingleQuestion(
@@ -601,8 +609,8 @@ object QuizRepository {
                     knowledgeSnippets = emptyList(),
                     timeoutSeconds = timeoutSeconds,
                     onDelta = { draft ->
-                        // 在主线程写入 Compose state，避免跨线程问题
-                        kotlinx.coroutines.MainScope().launch {
+                        // 在主线程写入 Compose state，使用 immediate 保证同步可见
+                        withContext(Dispatchers.Main.immediate) {
                             _analysisDraft[qid] = draft
                         }
                     }
@@ -611,11 +619,13 @@ object QuizRepository {
                 if (text.isNotBlank()) {
                     val updatedQuestion = question.copy(personalAnalysis = text)
                     updateQuestion(context.applicationContext, bankId, updatedQuestion)
+                    // 成功完成：记录结果、清空草稿
+                    _analysisResult[qid] = text
+                    _analysisDraft.remove(qid)
                 }
-                // 成功完成：清空增量草稿，最终结果已落 personalAnalysis
-                _analysisDraft.remove(qid)
             } catch (e: Exception) {
                 // 错误不阻塞主流程，进度表仍会置 false；保留已有草稿供用户查看跑到哪一步
+                _analysisError[qid] = "AI补解析失败：${e.message ?: "请检查接口配置或网络。"}"
             } finally {
                 analysisProgress[qid] = false
             }

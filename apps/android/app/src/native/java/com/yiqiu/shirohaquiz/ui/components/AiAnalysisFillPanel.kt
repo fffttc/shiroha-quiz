@@ -47,19 +47,22 @@ fun AiAnalysisFillPanel(
     if (!enabled) return
 
     val ctx = LocalContext.current
-    // 直接读取应用级进度表与增量草稿，Compose 会自动观察 mutableStateMapOf 变化并重组
+    // 直接读取应用级进度表与增量草稿/结果/错误，Compose 会自动观察 mutableStateMapOf 变化并重组
     val isRunning = QuizRepository.analysisProgress[question.id] ?: false
     val draftText = QuizRepository.analysisDraft(question.id)
-    // 展示优先级：进行中草稿 > 已落库的 personalAnalysis > 本地 suggestion
+    val resultText = QuizRepository.analysisResult(question.id)
+    val errorTextFromRepo = QuizRepository.analysisError(question.id)
+    // 展示优先级：进行中草稿 > 已落库结果 > 题库 personalAnalysis
     val displayText = draftText?.takeIf { it.isNotBlank() }
+        ?: resultText?.takeIf { it.isNotBlank() }
         ?: question.personalAnalysis?.takeIf { it.isNotBlank() }
     val hasDraftOrRunning = isRunning || (draftText?.isNotBlank() == true)
     var suggestion by remember { mutableStateOf<String?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    // 重新进入面板时重新读取应用级状态（Compose 直接读取已自动重组；此处 LaunchedEffect 显式处理重进，避免 suggestion/errorText 残留）
+    // 重新进入面板时：从仓库读取草稿/结果/错误，初始化本地状态；不无条件置 null
     LaunchedEffect(question.id) {
-        suggestion = null
-        errorText = null
+        suggestion = draftText ?: resultText ?: null
+        errorText = errorTextFromRepo ?: null
     }
 
     Column(
