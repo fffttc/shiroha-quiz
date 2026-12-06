@@ -220,7 +220,6 @@ object ShirohaAiClient {
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             maxTokens = 3500,
             finishReasonOut = finishReason,
-            enableStream = com.yiqiu.shirohaquiz.state.QuizRepository.aiStreamEnabled,
             onDelta = onDelta
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
