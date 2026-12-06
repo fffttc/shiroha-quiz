@@ -196,8 +196,7 @@ object ShirohaAiClient {
         question: Question,
         userAnswer: List<String> = emptyList(),
         knowledgeSnippets: List<String> = emptyList(),
-        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS,
-        onDelta: ((String) -> Unit)? = null
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val finishReason = mutableListOf<String?>()
@@ -219,8 +218,7 @@ object ShirohaAiClient {
                 .toString(),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             maxTokens = 3500,
-            finishReasonOut = finishReason,
-            onDelta = onDelta
+            finishReasonOut = finishReason
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
         try {
@@ -548,8 +546,7 @@ object ShirohaAiClient {
         timeoutSeconds: Int,
         maxTokens: Int? = null,
         finishReasonOut: MutableList<String?>? = null,
-        enableStream: Boolean = false,
-        onDelta: ((String) -> Unit)? = null
+        enableStream: Boolean = false
     ): String {
         val endpoint = AiEndpointPolicy.endpoint(apiBaseUrl)
         val timeoutMillis = timeoutSeconds.coerceIn(15, 180) * 1000L
@@ -575,7 +572,7 @@ object ShirohaAiClient {
             return executeNonStream(client, request, finishReasonOut)
         }
 
-        return executeStream(client, request, timeoutSeconds, finishReasonOut, onDelta)
+        return executeStream(client, request, timeoutSeconds, finishReasonOut)
     }
 
     private fun executeNonStream(
@@ -622,8 +619,7 @@ object ShirohaAiClient {
         client: okhttp3.OkHttpClient,
         request: okhttp3.Request,
         timeoutSeconds: Int,
-        finishReasonOut: MutableList<String?>?,
-        onDelta: ((String) -> Unit)? = null
+        finishReasonOut: MutableList<String?>?
     ): String {
         var state = StreamState.STREAMING
         var accumulatedText = StringBuilder()
@@ -680,7 +676,6 @@ object ShirohaAiClient {
                                 jsonBuffer.clear()
                             } else {
                                 accumulatedText.append(content)
-                                onDelta?.invoke(accumulatedText.toString())
                             }
                         }
                         StreamState.JSON_BUFFERING -> {
