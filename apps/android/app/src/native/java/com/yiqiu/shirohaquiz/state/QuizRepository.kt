@@ -478,6 +478,9 @@ object QuizRepository {
     val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** 补解析进度表：key=questionId，value=true 表示正在进行中；面板据此恢复显示。 */
     val analysisProgress = mutableStateMapOf<String, Boolean>()
+    /** 补解析进行中文本（增量草稿）：key=questionId，value=已收到的增量文本；面板据此实时显示、切屏恢复。 */
+    private val _analysisDraft = mutableStateMapOf<String, String>()
+    fun analysisDraft(questionId: String): String? = _analysisDraft[questionId]
 
     val practiceSessionResults = mutableStateMapOf<String, Boolean>()
     val practiceAnswerResults = mutableStateMapOf<String, StudyQuestionResult>()
@@ -572,6 +575,7 @@ object QuizRepository {
     /**
      * 在应用级 scope 里启动单题补解析，切屏/重建不取消；完成后落 personalAnalysis。
      * progress 表 key=questionId，value=true 表示进行中，面板据此恢复显示。
+     * 增量文本实时写入 _analysisDraft，面板据此逐字显示；失败保留草稿不清空。
      */
     fun startAnalysis(
         context: Context,
@@ -595,15 +599,22 @@ object QuizRepository {
                     question = question,
                     userAnswer = emptyList(),
                     knowledgeSnippets = emptyList(),
-                    timeoutSeconds = timeoutSeconds
+                    timeoutSeconds = timeoutSeconds,
+                    onDelta = { draft ->
+                        withContext(Dispatchers.Main) {
+                            _analysisDraft[qid] = draft
+                        }
+                    }
                 )
                 val text = result.analysis.trim()
                 if (text.isNotBlank()) {
                     val updatedQuestion = question.copy(personalAnalysis = text)
                     updateQuestion(context.applicationContext, bankId, updatedQuestion)
                 }
+                // 成功完成：清空增量草稿，最终结果已落 personalAnalysis
+                _analysisDraft.remove(qid)
             } catch (e: Exception) {
-                // 错误不阻塞主流程，进度表仍会置 false
+                // 错误不阻塞主流程，进度表仍会置 false；保留已有草稿供用户查看跑到哪一步
             } finally {
                 analysisProgress[qid] = false
             }

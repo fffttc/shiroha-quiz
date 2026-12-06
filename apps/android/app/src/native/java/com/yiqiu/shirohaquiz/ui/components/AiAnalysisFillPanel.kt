@@ -27,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
@@ -47,8 +46,13 @@ fun AiAnalysisFillPanel(
     if (!enabled) return
 
     val ctx = LocalContext.current
-    // 直接读取应用级进度表，Compose 会自动观察 mutableStateMapOf 变化并重组
+    // 直接读取应用级进度表与增量草稿，Compose 会自动观察 mutableStateMapOf 变化并重组
     val isRunning = QuizRepository.analysisProgress[question.id] ?: false
+    val draftText = QuizRepository.analysisDraft(question.id)
+    // 展示优先级：进行中草稿 > 已落库的 personalAnalysis > 本地 suggestion
+    val displayText = draftText?.takeIf { it.isNotBlank() }
+        ?: question.personalAnalysis?.takeIf { it.isNotBlank() }
+    val hasDraftOrRunning = isRunning || (draftText?.isNotBlank() == true)
     var suggestion by remember(question.id) { mutableStateOf<String?>(null) }
     var errorText by remember(question.id) { mutableStateOf<String?>(null) }
 
@@ -59,7 +63,7 @@ fun AiAnalysisFillPanel(
         ActionPillButton(
             icon = Icons.Rounded.AutoAwesome,
             text = when {
-                isRunning -> "AI 解析生成中"
+                hasDraftOrRunning -> "AI 解析生成中"
                 currentAnalysis.trim().isBlank() -> "AI 补解析"
                 else -> "AI 优化解析"
             },
@@ -86,8 +90,7 @@ fun AiAnalysisFillPanel(
                     }
                     else -> {
                         errorText = null
-                        suggestion = null
-                        // 交给应用级 scope，切屏/重建不取消；完成后落 personalAnalysis
+                        // 不清空 suggestion，保留已有草稿供对比；startAnalysis 里会实时写 _analysisDraft
                         QuizRepository.startAnalysis(
                             context = ctx,
                             question = draftQuestion,
@@ -102,13 +105,13 @@ fun AiAnalysisFillPanel(
             }
         )
 
-        if (isRunning) {
-            NoticeCard("AI 正在根据题干、选项和答案生成解析建议，请稍候。", warning = false)
+        if (hasDraftOrRunning) {
+            NoticeCard(if (isRunning) "AI 正在根据题干、选项和答案生成解析建议，请稍候。" else "AI 解析已生成，可保存或继续优化。", warning = false)
         }
         errorText?.takeIf { it.isNotBlank() }?.let { message ->
             NoticeCard("AI 补解析失败：$message", warning = true)
         }
-        suggestion?.takeIf { it.isNotBlank() }?.let { text ->
+        displayText?.let { text ->
             AiAnalysisSuggestionCard(
                 analysis = text,
                 onApply = {
@@ -118,6 +121,18 @@ fun AiAnalysisFillPanel(
                     errorText = null
                 }
             )
+        } else {
+            suggestion?.takeIf { it.isNotBlank() }?.let { text ->
+                AiAnalysisSuggestionCard(
+                    analysis = text,
+                    onApply = {
+                        bankId?.let { bid ->
+                            onSavePersonalAnalysis?.invoke(question, bid)
+                        }
+                        errorText = null
+                    }
+                )
+            }
         }
     }
 }
