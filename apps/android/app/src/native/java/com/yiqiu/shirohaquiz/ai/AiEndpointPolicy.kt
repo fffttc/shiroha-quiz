@@ -50,7 +50,7 @@ internal object AiEndpointPolicy {
 
     fun client(url: HttpUrl, timeoutMillis: Long, dns: Dns = Dns.SYSTEM): OkHttpClient =
         OkHttpClient.Builder()
-            .connectTimeout(minOf(timeoutMillis, 30_000), java.util.concurrent.TimeUnit.MILLISECONDS)
+            .connectTimeout(minOf(timeoutMillis, 60_000), java.util.concurrent.TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
             .callTimeout(timeoutMillis, java.util.concurrent.TimeUnit.MILLISECONDS)
             .followRedirects(false)

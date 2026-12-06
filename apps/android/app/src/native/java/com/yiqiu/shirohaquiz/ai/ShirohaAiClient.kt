@@ -29,7 +29,7 @@ private enum class StreamState {
     IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
 }
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 120
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 180
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
 private var lastExtractStep: Int? = null
@@ -224,7 +224,7 @@ object ShirohaAiClient {
                 question.images
             ),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
-            maxTokens = 8000,
+            maxTokens = 6000,
             finishReasonOut = finishReason
         )
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
@@ -588,8 +588,8 @@ object ShirohaAiClient {
         request: okhttp3.Request,
         finishReasonOut: MutableList<String?>?
     ): String {
-        return try {
-            val (code, responseText) = client.newCall(request).execute().use {
+        fun runOnce(req: okhttp3.Request): String {
+            val (code, responseText) = client.newCall(req).execute().use {
                 it.code to it.body?.string().orEmpty()
             }
 
@@ -615,10 +615,19 @@ object ShirohaAiClient {
                 throw IllegalStateException("AI 接口返回内容为空，请检查模型是否支持 chat/completions。")
             }
             content
+        }
+
+        return try {
+            runOnce(request)
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error)
+            // 超时重试 1 次：重新构造请求，不复用已读流；4xx/5xx 不重试
+            try {
+                runOnce(request.newBuilder().build())
+            } catch (error2: SocketTimeoutException) {
+                throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error2)
+            }
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
@@ -842,35 +851,38 @@ object ShirohaAiClient {
     /**
      * 将图片列表编码为 Base64 字符串列表
      * - 跳过不存在或读取失败的图片
-     * - 单图超过 1.5MB 时降采样
-     * - 最多取前 4 张
+     * - 先按最长边 1024px 等比缩放（createScaledBitmap，保持比例）
+     * - JPEG 质量 70；编码后超 400KB 时降质量重编（循环降到 50）
+     * - 最多取前 2 张
      */
     private fun encodeImages(images: List<QuestionImage>): List<String> {
         val base64List = mutableListOf<String>()
         var count = 0
         for (image in images) {
-            if (count >= 4) break
+            if (count >= 2) break
             val path = image.localPath
             val file = File(path)
             if (!file.exists()) continue
             try {
-                val fileSize = file.length()
                 var bitmap = BitmapFactory.decodeFile(path)
                 if (bitmap == null) continue
-                // 降采样：单图超过 1.5MB 时降采样
-                if (file.length() > 1_500_000) {
-                    val options = BitmapFactory.Options()
-                    options.inJustDecodeBounds = true
-                    BitmapFactory.decodeFile(path, options)
-                    val sampleSize = Math.max(1, Math.sqrt((options.outWidth * options.outHeight).toDouble() / 500000.0).toInt())
-                    options.inJustDecodeBounds = false
-                    options.inSampleSize = sampleSize
-                    bitmap = BitmapFactory.decodeFile(path, options)
+                // 先按最长边 1024px 等比缩放
+                val maxSide = maxOf(bitmap.width, bitmap.height)
+                if (maxSide > 1024) {
+                    val scale = 1024.0 / maxSide
+                    bitmap = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
                 }
-                // 编码为 Base64
-                val outputStream = java.io.ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream)
-                val base64 = Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                // 编码为 Base64，超 400KB 时降质量重编（最低 50）
+                var quality = 70
+                var bytes: ByteArray
+                while (true) {
+                    val outputStream = java.io.ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+                    bytes = outputStream.toByteArray()
+                    if (bytes.size <= 400_000 || quality <= 50) break
+                    quality = coerceAtLeast(quality - 10, 50)
+                }
+                val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 base64List.add(base64)
                 count++
             } catch (e: Exception) {
