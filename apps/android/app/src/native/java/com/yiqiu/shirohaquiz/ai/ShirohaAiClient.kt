@@ -173,6 +173,7 @@ object ShirohaAiClient {
         apiKey: String,
         modelName: String,
         questions: List<Question>,
+        knowledgeSnippets: List<String> = emptyList(),
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
     ): List<AiAnalysisSuggestion> {
         validateConfig(apiBaseUrl, apiKey, modelName)
@@ -186,6 +187,7 @@ object ShirohaAiClient {
                 .put("task", "generate_analysis")
                 .put("outputFormat", analysisOutputContract())
                 .put("questions", questionsToJson(questions))
+                .put("knowledgeSnippets", JSONArray().also { array -> knowledgeSnippets.forEach { array.put(it) } })
                 .toString(),
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180)
         )
