@@ -791,6 +791,7 @@ fun WrongBookScreen(
         }
     }
 }
+}
 
 @Composable
 private fun WrongBookScopeDialog(
