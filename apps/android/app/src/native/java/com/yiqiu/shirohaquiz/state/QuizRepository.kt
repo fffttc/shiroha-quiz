@@ -49,6 +49,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.text.Regex
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
@@ -469,6 +473,12 @@ object QuizRepository {
         private set
     val practiceSessionResults = mutableStateMapOf<String, Boolean>()
     val practiceAnswerResults = mutableStateMapOf<String, StudyQuestionResult>()
+
+    /** 应用级协程作用域：用于跨页面生命周期的补解析，切屏/重建不取消。 */
+    val analysisScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** 补解析进行中标记：key=questionId，value=true 表示正在进行中。 */
+    val analysisRunning = mutableStateMapOf<String, Boolean>()
+
     /** 本次进入练习是否由「上次未完成进度」恢复而来（界面据此显示提示条）。 */
     var practiceRestoredFromSnapshot by mutableStateOf(false)
 
@@ -2797,6 +2807,50 @@ private var appContext: Context? = null
 
     fun isAiConfigured(): Boolean {
         return com.yiqiu.shirohaquiz.ai.AiEndpointPolicy.isConfigured(aiApiBaseUrl, aiApiKey, aiModelName)
+    }
+
+    /** 查询某题是否正在补解析中（供面板重进时恢复显示「解析中」）。 */
+    fun isAnalysisRunning(questionId: String): Boolean = analysisRunning[questionId] ?: false
+
+    /**
+     * 在应用级 scope 里启动单题补解析，切屏/重建不取消；完成后落 personalAnalysis。
+     * 失败/完成都在 finally 里置 analysisRunning[qid]=false。
+     */
+    fun startAnalysis(
+        context: Context,
+        question: Question,
+        bankId: String,
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        timeoutSeconds: Int = aiTimeoutSeconds
+    ) {
+        appContext = context.applicationContext
+        val qid = question.id
+        analysisRunning[qid] = true
+        analysisScope.launch {
+            try {
+                val result = ShirohaAiClient.analyzeSingleQuestion(
+                    context = context.applicationContext,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    question = question,
+                    userAnswer = emptyList(),
+                    knowledgeSnippets = emptyList(),
+                    timeoutSeconds = timeoutSeconds
+                )
+                val text = result.analysis.trim()
+                if (text.isNotBlank()) {
+                    val updatedQuestion = question.copy(personalAnalysis = text)
+                    updateQuestion(context.applicationContext, bankId, updatedQuestion)
+                }
+            } catch (e: Exception) {
+                // 错误不阻塞主流程，保留已收到的增量文本供用户查看
+            } finally {
+                analysisRunning[qid] = false
+            }
+        }
     }
 
     fun submitPracticeQuestion(
