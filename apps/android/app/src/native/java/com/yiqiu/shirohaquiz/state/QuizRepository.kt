@@ -26,7 +26,6 @@ import com.yiqiu.shirohaquiz.util.LauncherIconSwitcher
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetEntry
 import com.yiqiu.shirohaquiz.ui.components.PracticeAnswerSheetStatus
 import com.yiqiu.shirohaquiz.util.SafeZipReader
-import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.security.AiApiKeyStore
 import com.yiqiu.shirohaquiz.security.AiKeyConfiguration
 import com.yiqiu.shirohaquiz.security.SecureSecretStore
@@ -50,11 +49,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.text.Regex
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
@@ -473,15 +467,6 @@ object QuizRepository {
         private set
     var aiRefactorMaxChars by mutableStateOf(30000)
         private set
-
-    /** 应用级协程作用域：用于跨页面生命周期的 AI 补解析，切屏/重建不取消。 */
-    val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** 补解析进度表：key=questionId，value=true 表示正在进行中；面板据此恢复显示。 */
-    val analysisProgress = mutableStateMapOf<String, Boolean>()
-    /** 补解析进行中文本（增量草稿）：key=questionId，value=已收到的增量文本；面板据此实时显示、切屏恢复。 */
-    private val _analysisDraft = mutableStateMapOf<String, String>()
-    fun analysisDraft(questionId: String): String? = _analysisDraft[questionId]
-
     val practiceSessionResults = mutableStateMapOf<String, Boolean>()
     val practiceAnswerResults = mutableStateMapOf<String, StudyQuestionResult>()
     /** 本次进入练习是否由「上次未完成进度」恢复而来（界面据此显示提示条）。 */
@@ -571,59 +556,6 @@ object QuizRepository {
         "follow_up" to "追问",
         "refactor" to "导入重构"
     )
-
-    /**
-     * 在应用级 scope 里启动单题补解析，切屏/重建不取消；完成后落 personalAnalysis。
-     * progress 表 key=questionId，value=true 表示进行中，面板据此恢复显示。
-     * 增量文本实时写入 _analysisDraft，面板据此逐字显示；失败保留草稿不清空。
-     */
-    fun startAnalysis(
-        context: Context,
-        question: Question,
-        bankId: String,
-        apiBaseUrl: String,
-        apiKey: String,
-        modelName: String,
-        timeoutSeconds: Int = aiTimeoutSeconds
-    ) {
-        appContext = context.applicationContext
-        val qid = question.id
-        analysisProgress[qid] = true
-        aiScope.launch {
-            try {
-                val result = ShirohaAiClient.analyzeSingleQuestion(
-                    context = context.applicationContext,
-                    apiBaseUrl = apiBaseUrl,
-                    apiKey = apiKey,
-                    modelName = modelName,
-                    question = question,
-                    userAnswer = emptyList(),
-                    knowledgeSnippets = emptyList(),
-                    timeoutSeconds = timeoutSeconds,
-                    onDelta = { draft ->
-                        // 在主线程写入 Compose state，避免跨线程问题
-                        kotlinx.coroutines.MainScope().launch {
-                            _analysisDraft[qid] = draft
-                        }
-                    }
-                )
-                val text = result.analysis.trim()
-                if (text.isNotBlank()) {
-                    val updatedQuestion = question.copy(personalAnalysis = text)
-                    updateQuestion(context.applicationContext, bankId, updatedQuestion)
-                }
-                // 成功完成：清空增量草稿，最终结果已落 personalAnalysis
-                _analysisDraft.remove(qid)
-            } catch (e: Exception) {
-                // 错误不阻塞主流程，进度表仍会置 false；保留已有草稿供用户查看跑到哪一步
-            } finally {
-                analysisProgress[qid] = false
-            }
-        }
-    }
-
-    /** 查询某题是否正在补解析中（供面板重进时恢复显示「解析中」）。 */
-    fun isAnalysisRunning(questionId: String): Boolean = analysisProgress[questionId] ?: false
 
 private var appContext: Context? = null
 
@@ -8154,8 +8086,8 @@ private var appContext: Context? = null
         return dedupeQuestions(questions)
     }
 
-    /** 按题干+选项+正确答案去重：三者完全相同才算重复，其余一律保留 */
-    internal fun dedupeQuestions(questions: List<Question>): List<Question> {
+    /** 按题干+选项去重：归一化题干(去空白/LaTeX) + 选项文本拼接做 key，仅保留首次出现 */
+    private fun dedupeQuestions(questions: List<Question>): List<Question> {
         val seen = mutableSetOf<String>()
         val result = mutableListOf<Question>()
         var dropped = 0
@@ -8173,7 +8105,7 @@ private var appContext: Context? = null
         return result
     }
 
-    internal fun deduplicationKey(q: Question): String {
+    private fun deduplicationKey(q: Question): String {
         // 题干：去空白、去 LaTeX 命令、统一换行
         val stem = q.question
             .replace(Regex("\\s+"), " ")
@@ -8183,12 +8115,7 @@ private var appContext: Context? = null
         val opts = q.options
             .sortedBy { it.key }
             .joinToString("|") { it.text.trim() }
-        // 正确答案集合：去重后排序拼接
-        val ans = q.answer
-            .distinct()
-            .sorted()
-            .joinToString("|")
-        return "$stem||$opts||$ans"
+        return "$stem||$opts"
     }
 
     private fun optionKeyForIndex(index: Int): String {
