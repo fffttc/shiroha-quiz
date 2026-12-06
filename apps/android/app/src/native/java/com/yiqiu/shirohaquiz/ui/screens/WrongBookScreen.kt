@@ -61,7 +61,7 @@ import com.yiqiu.shirohaquiz.ui.components.ActionPillButton
 import com.yiqiu.shirohaquiz.ui.components.EmptyStateIllustration
 import com.yiqiu.shirohaquiz.ui.components.GlassCard
 import com.yiqiu.shirohaquiz.ui.components.IllustrationHeroCard
-import com.yiqiu.shirohaquiz.ui.components.LatexTextOrFallback
+import com.yiqiu.shirohaquiz.ui.text.latex.LatexTextOrFallback
 import com.yiqiu.shirohaquiz.ui.components.NoticeCard
 import com.yiqiu.shirohaquiz.ui.components.QuestionImagesBlock
 import com.yiqiu.shirohaquiz.ui.components.ShirohaDangerConfirmDialog
@@ -687,7 +687,7 @@ fun WrongBookScreen(
                 }
             } else {
                 // 按书名 -> 章节分组展示，默认收起
-                val groups = remember(filteredEntries, banks) { buildWrongBookGroups(filteredEntries, banks) }
+                val groups = buildWrongBookGroups(filteredEntries, banks)
                 // 全局展开/收起状态
                 var expandAll by remember { mutableStateOf(false) }
                 // 各分组展开状态，默认收起
