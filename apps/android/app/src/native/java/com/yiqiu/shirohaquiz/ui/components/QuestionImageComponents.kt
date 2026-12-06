@@ -217,7 +217,8 @@ private fun Bitmap.trimWhiteBorders(): Bitmap? {
     return runCatching { Bitmap.createBitmap(this, cropLeft, cropTop, cropW, cropH) }.getOrNull()
 }
 
-/** 按容器宽度自适应：宽度 = 容器宽度(dp)，高度按原图比例，上限 maxPreviewHeight(dp)。返回 (widthDp, heightDp)。 */
+/** 按容器宽度与高度上限等比缩放：scale = min(availableWidth/imgW, maxPreviewHeight/imgH)，
+ *  displayW = imgW*scale，displayH = imgH*scale，禁止 Crop、禁止单边拉伸，超宽图整张横向铺满宽度、高度很小且完整可见。返回 (widthDp, heightDp)。 */
 internal fun computeImageSize(
     availableWidthDp: Dp,
     bitmapWidth: Int,
@@ -226,7 +227,7 @@ internal fun computeImageSize(
 ): Pair<Dp, Dp> {
     val aw = availableWidthDp.value
     val mph = maxPreviewHeightDp.value
-    val ratio = if (bitmapHeight > 0) bitmapWidth.toFloat() / bitmapHeight else 1f
-    val desiredHeightDp = aw / ratio
-    return Pair(Dp(aw), Dp(minOf(desiredHeightDp, mph)))
+    if (bitmapWidth <= 0 || bitmapHeight <= 0) return Pair(Dp(aw), Dp(mph))
+    val scale = minOf(aw / bitmapWidth, mph / bitmapHeight)
+    return Pair(Dp(bitmapWidth * scale), Dp(bitmapHeight * scale))
 }
