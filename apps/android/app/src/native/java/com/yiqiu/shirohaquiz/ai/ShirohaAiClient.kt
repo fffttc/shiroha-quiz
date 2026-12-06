@@ -23,6 +23,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import okhttp3.Response
 import okio.BufferedSource
+import kotlin.ranges.coerceAtLeast
 
 // 七状态机：idle → streaming → json_buffering → waiting_done → done / error / failed
 private enum class StreamState {
@@ -617,14 +618,14 @@ object ShirohaAiClient {
             content
         }
 
-        return try {
-            runOnce(request)
+        try {
+            return runOnce(request)
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
             // 超时重试 1 次：重新构造请求，不复用已读流；4xx/5xx 不重试
             try {
-                runOnce(request.newBuilder().build())
+                return runOnce(request.newBuilder().build())
             } catch (error2: SocketTimeoutException) {
                 throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error2)
             }
@@ -880,7 +881,7 @@ object ShirohaAiClient {
                     bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
                     bytes = outputStream.toByteArray()
                     if (bytes.size <= 400_000 || quality <= 50) break
-                    quality = coerceAtLeast(quality - 10, 50)
+                    quality = (quality - 10).coerceAtLeast(50)
                 }
                 val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 base64List.add(base64)
