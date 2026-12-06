@@ -200,6 +200,20 @@ object ShirohaAiClient {
         onDelta: ((String) -> Unit)? = null
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
+        // 前置判断：图片题或选项含占位文本，直接返回提示，不发起请求、不抛异常
+        if (isImageQuestion(question)) {
+            return AiSingleQuestionAnalysis(
+                questionId = question.id,
+                suggestedAnswer = "",
+                matchesLocalAnswer = null,
+                analysis = "本题含图片，需视觉模型或请先补图，当前无法生成解析。",
+                confidence = "LOW",
+                needsReview = true,
+                warning = "图片题无法解析",
+                structuredMissing = true,
+                truncated = false
+            )
+        }
         val finishReason = mutableListOf<String?>()
         val content = requestChatCompletion(
             apiBaseUrl = apiBaseUrl,
@@ -1324,5 +1338,19 @@ object ShirohaAiClient {
                 )
             )
             .put("notes", JSONArray().put("只记录清洗说明和需要人工确认的点"))
+    }
+
+    /**
+     * 判断是否为图片题：
+     * 1. 题目自带 images 字段不为空
+     * 2. 题干或选项文本含常见图片占位关键词（见上图/见下图/如图/（图/参考图/见图）
+     */
+    private fun isImageQuestion(question: Question): Boolean {
+        if (question.images.isNotEmpty()) return true
+        val stem = question.question
+        val optsText = question.options.joinToString(" ") { it.text }
+        val combined = stem + optsText
+        val imageKeywords = listOf("见上图", "见下图", "如图", "（图", "参考图", "见图", "图示", "示意图")
+        return imageKeywords.any { combined.contains(it) }
     }
 }
