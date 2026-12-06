@@ -129,4 +129,28 @@ class QuizRepositoryLogicTest {
         assertEquals(QuestionType.MULTIPLE, sorted[2].type)
         assertEquals("q3", sorted[2].id)
     }
+
+    @Test
+    fun `dedupeQuestions 完全重复应合并为一题`() {
+        val q1 = Question(id = "a", number = "1", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项A"), Option("B", "选项B")), answer = listOf("A"))
+        val q2 = Question(id = "b", number = "2", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项A"), Option("B", "选项B")), answer = listOf("A"))
+        val result = QuizRepository.dedupeQuestions(listOf(q1, q2))
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun `dedupeQuestions 题干相同答案不同不应合并`() {
+        val q1 = Question(id = "a", number = "1", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项A"), Option("B", "选项B")), answer = listOf("A"))
+        val q2 = Question(id = "b", number = "2", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项A"), Option("B", "选项B")), answer = listOf("B"))
+        val result = QuizRepository.dedupeQuestions(listOf(q1, q2))
+        assertEquals(2, result.size)
+    }
+
+    @Test
+    fun `dedupeQuestions 题干相同选项不同不应合并`() {
+        val q1 = Question(id = "a", number = "1", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项A"), Option("B", "选项B")), answer = listOf("A"))
+        val q2 = Question(id = "b", number = "2", type = QuestionType.SINGLE, question = "题干", options = listOf(Option("A", "选项X"), Option("B", "选项Y")), answer = listOf("A"))
+        val result = QuizRepository.dedupeQuestions(listOf(q1, q2))
+        assertEquals(2, result.size)
+    }
 }
