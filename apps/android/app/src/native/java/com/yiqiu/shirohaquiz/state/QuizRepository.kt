@@ -476,6 +476,8 @@ object QuizRepository {
 
     /** 应用级协程作用域：用于跨页面生命周期的 AI 补解析，切屏/重建不取消。 */
     val aiScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** 主线程协程作用域：用于 onDelta 回调里写入 Compose state（withContext 不可用，因 onDelta 非挂起回调）。 */
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** 补解析进度表：key=questionId，value=true 表示正在进行中；面板据此恢复显示。 */
     val analysisProgress = mutableStateMapOf<String, Boolean>()
     /** 补解析进行中文本（增量草稿）：key=questionId，value=已收到的增量文本；面板据此实时显示、切屏恢复。 */
@@ -609,10 +611,8 @@ object QuizRepository {
                     knowledgeSnippets = emptyList(),
                     timeoutSeconds = timeoutSeconds,
                     onDelta = { draft ->
-                        // 在主线程写入 Compose state，使用 immediate 保证同步可见
-                        withContext(Dispatchers.Main.immediate) {
-                            _analysisDraft[qid] = draft
-                        }
+                        // 在主线程写入 Compose state（onDelta 非挂起回调，用 mainScope.launch）
+                        mainScope.launch { _analysisDraft[qid] = draft }
                     }
                 )
                 val text = result.analysis.trim()
