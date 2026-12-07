@@ -68,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.yiqiu.shirohaquiz.sync.sync.SyncScheduler
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -2331,7 +2332,7 @@ fun PracticeScreen(
             }
         }
         LocalLifecycleOwner.current.lifecycle.addObserver(observer)
-        onDispose {
+        this.onDispose {
             LocalLifecycleOwner.current.lifecycle.removeObserver(observer)
         }
     }
