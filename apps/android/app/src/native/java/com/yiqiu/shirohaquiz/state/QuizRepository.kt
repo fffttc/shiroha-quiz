@@ -5641,13 +5641,14 @@ private var appContext: Context? = null
 
 
     private fun saveSequentialProgressForPracticeExit(): Boolean {
-        val bankId = practiceSequentialBankId ?: return false
+        if (practiceSequentialBankId == null) return false
+        val scopeKey = currentPracticeScopeKey() // 读写同键，避免裸 bankId 与 "BANK:$bankId" 易错配
         val startIndex = practiceSequentialStartIndex ?: return false
         if (practiceQuestions.isEmpty()) return false
 
         if (practiceSequentialUsesReciteProgress) {
             val currentIndex = practiceIndex.coerceIn(0, practiceQuestions.lastIndex)
-            practiceReciteSequentialProgress[bankId] = (startIndex + currentIndex).coerceAtLeast(0)
+            practiceReciteSequentialProgress[scopeKey] = (startIndex + currentIndex).coerceAtLeast(0)
             markContentDirty(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS)
             return true
         }
@@ -5674,7 +5675,7 @@ private var appContext: Context? = null
         } else {
             startIndex + targetInCurrentSession
         }
-        practiceSequentialProgress[bankId] = nextProgressIndex.coerceAtLeast(0)
+        practiceSequentialProgress[scopeKey] = nextProgressIndex.coerceAtLeast(0)
         markContentDirty(KEY_PRACTICE_SEQUENTIAL_PROGRESS)
         return true
     }
@@ -5870,18 +5871,25 @@ private var appContext: Context? = null
 
     private fun resumeSavedPracticeSessionInternal(): Boolean {
         val snapshot = savedPracticeSessionForCurrentScope() ?: return false
+        // 严格口径匹配：scopeType + scopeValue（bankId/组名）必须与当前一致，避免别的库的进度被错配到当前库
+        if (snapshot.scopeType != practiceScopeType || snapshot.scopeName != practiceScopeValue) {
+            discardSavedPracticeSession()
+            return false
+        }
         // contentHash 为空或与新算结果不相等，均视为无可恢复进度，不恢复作答。
         // 非空且相等时才恢复；不删除快照，留给后续显式清理。
         // 校验端与写入端同用 computePracticeContentHash，保证一致性
         val snapshotJsonArray = JSONArray(snapshot.questionsJson.toString())
         val newContentHash = computePracticeContentHash(snapshotJsonArray)
         if (snapshot.contentHash.isBlank() || newContentHash != snapshot.contentHash) {
-            return false // only return false, do not discard/delete
+            discardSavedPracticeSession()
+            return false
         }
         val parsed = runCatching { parseQuestionsArray(JSONArray(snapshot.questionsJson)) }
             .getOrNull()
             .orEmpty()
-        if (parsed.isEmpty() || parsed.size != snapshot.sessionKeys.size) {
+        // 快照题目数必须等于当前池大小，否则池变了后续做题会越界或错配
+        if (parsed.isEmpty() || parsed.size != snapshot.sessionKeys.size || parsed.size != activePracticePoolSources().size) {
             discardSavedPracticeSession()
             return false
         }
