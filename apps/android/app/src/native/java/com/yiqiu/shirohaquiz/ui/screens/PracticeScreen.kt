@@ -2332,6 +2332,11 @@ fun PracticeScreen(
     }
     val practiceQuestions = QuizRepository.activePracticeQuestions()
     val question = QuizRepository.currentPracticeQuestion()
+    // 进入该题时，从草稿回填一次已选选项；之后以本地 selectedAnswer 为准，避免草稿覆盖用户新选
+    LaunchedEffect(question?.id) {
+        val draft = QuizRepository.currentDraftSelections[QuizRepository.currentPracticeSessionKey().orEmpty()] ?: emptyList()
+        QuizRepository.selectedAnswer = draft
+    }
     val questionGroupKey = groupKeyOf(question)
     val hasAnySharedGroup = practiceQuestions.any { it.sharedGroup?.isNotBlank() == true }
     val isSharedQuestion = hasAnySharedGroup && questionGroupKey != null
@@ -3602,8 +3607,7 @@ fun PracticeScreen(
                             selected = if (effectiveResult != null) {
                                 displayedSelection.any { it.trim().equals(option.originalKey, ignoreCase = true) }
                             } else {
-                                QuizRepository.currentDraftSelections[QuizRepository.currentPracticeSessionKey()]
-                                    ?.contains(option.originalKey) == true
+                                QuizRepository.selectedAnswer.any { it.trim().equals(option.originalKey, ignoreCase = true) }
                             },
                             resultStyle = practiceOptionResultStyle(
                                 optionKey = option.originalKey,
