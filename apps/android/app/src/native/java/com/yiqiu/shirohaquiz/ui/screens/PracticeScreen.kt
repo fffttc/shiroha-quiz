@@ -3035,6 +3035,13 @@ fun PracticeScreen(
                 answers = QuizRepository.selectedAnswer,
                 submitted = true
             )
+            QuizRepository.persistPracticeProgressNow(
+                scopeKey = QuizRepository.currentPracticeScopeKey(),
+                index = QuizRepository.practiceIndex,
+                answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
+                    QuizRepository.practiceAnswerResults.containsKey(it)
+                }
+            )
             if (submitted != null) {
                 if (wasResolvingUnsubmitted) {
                     if (QuizRepository.practiceUnsubmittedQuestionIndexes().isEmpty()) {
