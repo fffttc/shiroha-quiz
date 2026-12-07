@@ -248,6 +248,8 @@ object QuizRepository {
     private const val KEY_PRACTICE_PREFERRED_CUSTOM_COUNT = "practice_preferred_custom_count"
     private const val KEY_PRACTICE_PREFERRED_ORDER_MODE = "practice_preferred_order_mode"
     private const val KEY_PRACTICE_SESSION = "practice_session_snapshots"
+    /** 答题即进度：scopeType/scopeValue/contentHash/index/answeredKeys/questionCount，供恢复逻辑读取。 */
+    private const val KEY_PRACTICE_PROGRESS = "practice_progress_v1"
     private const val KEY_PRACTICE_SEQUENTIAL_PROGRESS = "practice_sequential_progress"
     private const val KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS = "practice_recite_sequential_progress"
     private const val KEY_PRACTICE_PREFERRED_TYPE_NAMES = "practice_preferred_type_names"
@@ -298,6 +300,8 @@ object QuizRepository {
     val slashedQuestions = mutableStateListOf<SlashedQuestionEntry>()
     val favoriteQuestions = mutableStateListOf<FavoriteQuestionEntry>()
     val studyRecords = mutableStateListOf<StudyRecord>()
+    /** 答题进度后台保存的串行锁，避免并发写坏 prefs。 */
+    private val progressMutex = kotlinx.coroutines.Mutex()
 
     var activeBankId by mutableStateOf<String?>(null)
     var practiceScopeType by mutableStateOf(PRACTICE_SCOPE_BANK)
@@ -5784,6 +5788,34 @@ private var appContext: Context? = null
         val editor = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_PRACTICE_SESSION, map.toString())
         if (sync) editor.commit() else editor.apply()
+    }
+
+    /** 答题即后台保存进度：供 UI 在每题作答后调用，不阻塞主线程，多次调用串行。
+     * 写入 scopeType/scopeValue/contentHash/index/answeredKeys/questionCount，缺一不可。 */
+    fun persistPracticeProgressNow(
+        scopeKey: String,
+        index: Int,
+        answeredKeys: List<String>
+    ) {
+        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            progressMutex.withLock {
+                val context = appContext ?: return@withLock
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val poolSize = activePracticePoolSources().size
+                val contentHash = computePracticeContentHash(
+                    questionsToJsonArray(practiceQuestions)
+                )
+                val root = JSONObject().apply {
+                    put("scopeType", practiceScopeType)
+                    put("scopeValue", practiceScopeValue)
+                    put("contentHash", contentHash)
+                    put("index", index)
+                    put("answeredKeys", JSONArray(answeredKeys))
+                    put("questionCount", poolSize)
+                }
+                prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).apply()
+            }
+        }
     }
 
     /** 把当前内存里的这一场写成快照；每答一题、改草稿、切题、退出都会调用。 */
