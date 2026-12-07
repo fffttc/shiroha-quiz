@@ -5901,7 +5901,7 @@ private var appContext: Context? = null
         }
         // 索引夹进当前池有效范围，换章节/换题量后不越界
         val poolSize = activePracticePoolSources().size
-        practiceIndex = snapshot.index.coerceIn(0, max(0, poolSize - 1))
+        practiceIndex = snapshot.index.coerceIn(0, (poolSize - 1).coerceAtLeast(0))
         val indexByKey = snapshot.sessionKeys.withIndex().associate { (index, key) -> key to index }
         practiceQuestions = parsed.toMutableList()
         practiceQuestionSessionKeys = snapshot.sessionKeys
