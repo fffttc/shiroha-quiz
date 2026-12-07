@@ -1060,6 +1060,8 @@ private var appContext: Context? = null
     fun setActiveBank(context: Context, bankId: String) {
         appContext = context.applicationContext
         if (banks.none { it.id == bankId }) return
+        // 切章节/切库前先把当前练习进度落盘，避免返回时从头开始
+        persistPracticeSessionSnapshot(sync = true)
         activeBankId = bankId
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
@@ -1074,6 +1076,8 @@ private var appContext: Context? = null
         appContext = context.applicationContext
         val cleanGroupName = normalizeBankGroupName(groupName)
         if (banks.none { normalizeBankGroupName(it.groupName) == cleanGroupName }) return false
+        // 切章节/切范围前先把当前练习进度落盘
+        persistPracticeSessionSnapshot(sync = true)
         practiceScopeType = PRACTICE_SCOPE_GROUP
         practiceScopeValue = cleanGroupName
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -1084,6 +1088,8 @@ private var appContext: Context? = null
     fun setPracticeBankScope(context: Context, bankId: String): Boolean {
         appContext = context.applicationContext
         if (banks.none { it.id == bankId }) return false
+        // 切章节/切范围前先把当前练习进度落盘
+        persistPracticeSessionSnapshot(sync = true)
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -5871,32 +5877,34 @@ private var appContext: Context? = null
 
     private fun resumeSavedPracticeSessionInternal(): Boolean {
         val snapshot = savedPracticeSessionForCurrentScope() ?: return false
-        // 严格口径匹配：scopeType + scopeValue（bankId/组名）必须与当前一致，避免别的库的进度被错配到当前库
+        // 仅以 scopeType + scopeName（bankId/组名）+ contentHash 判定「同一进度档」；不同库/内容已变则丢弃
         if (snapshot.scopeType != practiceScopeType || snapshot.scopeName != practiceScopeValue) {
             discardSavedPracticeSession()
             return false
         }
+        if (snapshot.contentHash.isBlank()) return false
         // contentHash 为空或与新算结果不相等，均视为无可恢复进度，不恢复作答。
         // 非空且相等时才恢复；不删除快照，留给后续显式清理。
         // 校验端与写入端同用 computePracticeContentHash，保证一致性
         val snapshotJsonArray = JSONArray(snapshot.questionsJson.toString())
         val newContentHash = computePracticeContentHash(snapshotJsonArray)
-        if (snapshot.contentHash.isBlank() || newContentHash != snapshot.contentHash) {
+        if (newContentHash != snapshot.contentHash) {
             discardSavedPracticeSession()
             return false
         }
         val parsed = runCatching { parseQuestionsArray(JSONArray(snapshot.questionsJson)) }
             .getOrNull()
             .orEmpty()
-        // 快照题目数必须等于当前池大小，否则池变了后续做题会越界或错配
-        if (parsed.isEmpty() || parsed.size != snapshot.sessionKeys.size || parsed.size != activePracticePoolSources().size) {
+        if (parsed.isEmpty() || parsed.size != snapshot.sessionKeys.size) {
             discardSavedPracticeSession()
             return false
         }
+        // 索引夹进当前池有效范围，换章节/换题量后不越界
+        val poolSize = activePracticePoolSources().size
+        practiceIndex = snapshot.index.coerceIn(0, max(0, poolSize - 1))
         val indexByKey = snapshot.sessionKeys.withIndex().associate { (index, key) -> key to index }
         practiceQuestions = parsed.toMutableList()
         practiceQuestionSessionKeys = snapshot.sessionKeys
-        practiceIndex = snapshot.index.coerceIn(0, parsed.lastIndex)
         practiceMode = normalizePracticeMode(snapshot.practiceMode)
         practiceSourceLabel = snapshot.sourceLabel
         practiceSessionScopeType = snapshot.scopeType
