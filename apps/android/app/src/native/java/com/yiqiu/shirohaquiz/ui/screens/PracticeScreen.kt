@@ -2328,8 +2328,12 @@ fun PracticeScreen(
     val practiceQuestions = QuizRepository.activePracticeQuestions()
     val question = QuizRepository.currentPracticeQuestion()
     // B 型题（共用备选答案）：默认收起选项，避免同组题重复铺开
-    val sharedAnswerRange = remember(question?.id) { sharedAnswerRangeOf(question?.question.orEmpty()) }
-    var sharedOptionsExpanded by remember(question?.id) { mutableStateOf(false) }
+    val sharedGroup = question?.sharedGroup
+    val isSharedQuestion = sharedGroup?.isNotBlank() == true || SHARED_ANSWER_RANGE_REGEX.find(question?.question.orEmpty()) != null
+    val sharedGroupFirstIdx = practiceQuestions.indexOfFirst { it.sharedGroup == sharedGroup }
+    val currentIdx = practiceQuestions.indexOfFirst { it.id == question?.id }
+    val isSharedGroupFirst = sharedGroup.isNullOrBlank() || currentIdx < 0 || sharedGroupFirstIdx == currentIdx
+    var sharedOptionsExpanded by remember(question?.id, sharedGroup) { mutableStateOf(false) }
     val result = QuizRepository.practiceLastResult
     val isReciteMode = QuizRepository.practiceReciteModeEnabled
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
@@ -3558,11 +3562,11 @@ fun PracticeScreen(
                 QuestionType.SINGLE,
                 QuestionType.MULTIPLE,
                 QuestionType.JUDGE -> {
-                    if (sharedAnswerRange != null && !sharedOptionsExpanded) {
+                    if (isSharedQuestion && !isSharedGroupFirst && !sharedOptionsExpanded) {
                         GlassCard {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    "共用备选答案（第 ${sharedAnswerRange.first}–${sharedAnswerRange.last} 题）",
+                                    "选项见本组开头（第 ${maxOf(sharedGroupFirstIdx, 0) + 1} 题）",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
