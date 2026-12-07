@@ -1576,9 +1576,12 @@ private var appContext: Context? = null
         } else {
             filteredItems.take(count)
         }
-        // 按题型稳定排序：SINGLE→MULTIPLE→JUDGE/CLOZE/BLANK→SHORT
-        // sortedBy 是稳定排序，同类型内部保持原有相对顺序（题号/抽取顺序不变）
-        val sortedSelectedItems = sortByTypeRank(selectedItems) { it.question }
+        // 按题型稳定排序（仅随机模式启用，顺序模式保持原题号顺序，避免 B 型题被挪位导致题号与位置对不上）
+        val sortedSelectedItems = if (shouldRandomize) {
+            sortByTypeRank(selectedItems) { it.question }
+        } else {
+            selectedItems
+        }
         practiceQuestions = sortedSelectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(sortedSelectedItems)
         practiceSourceLabel = sourceLabel.ifBlank { currentPracticeScopeLabel() }
