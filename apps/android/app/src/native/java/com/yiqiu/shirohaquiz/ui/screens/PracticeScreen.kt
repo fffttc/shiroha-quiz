@@ -2328,13 +2328,13 @@ fun PracticeScreen(
     val practiceQuestions = QuizRepository.activePracticeQuestions()
     val question = QuizRepository.currentPracticeQuestion()
     // B 型题（共用备选答案）：默认收起选项，避免同组题重复铺开
-    val sharedGroup = question?.sharedGroup
-    val isSharedQuestion = sharedGroup?.isNotBlank() == true || SHARED_ANSWER_RANGE_REGEX.find(question?.question.orEmpty()) != null
-    // 同一组内第一题：按 practiceQuestions 里首次出现该 sharedGroup 的位置判定
-    val sharedGroupFirstIdx = practiceQuestions.indexOfFirst { it.sharedGroup == sharedGroup }
+    val questionGroupKey = groupKeyOf(question)
+    val isSharedQuestion = questionGroupKey != null
+    // 同一组内第一题：按 practiceQuestions 里首次出现该 groupKey 的位置判定
     val currentIdx = practiceQuestions.indexOfFirst { it.id == question?.id }
-    val isSharedGroupFirst = sharedGroup.isNullOrBlank() || currentIdx < 0 || sharedGroupFirstIdx == currentIdx
-    var sharedOptionsExpanded by remember(question?.id, sharedGroup) { mutableStateOf(false) }
+    val sharedGroupFirstIdx = practiceQuestions.indexOfFirst { groupKeyOf(it) == questionGroupKey }
+    val isSharedGroupFirst = questionGroupKey == null || currentIdx < 0 || sharedGroupFirstIdx == currentIdx
+    var sharedOptionsExpanded by remember(question?.id, questionGroupKey) { mutableStateOf(false) }
     val result = QuizRepository.practiceLastResult
     val isReciteMode = QuizRepository.practiceReciteModeEnabled
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
@@ -4110,4 +4110,16 @@ private fun sharedAnswerRangeOf(text: String): IntRange? {
     val start = match.groupValues[1].toIntOrNull() ?: return null
     val end = match.groupValues[2].toIntOrNull() ?: return null
     return if (start <= end) start..end else end..start
+}
+
+/** B 型题组键：优先用 sharedGroup（如 "1-4"），为空时从题干正则解析「N-M」字符串，都没有则返回 null。 */
+private fun groupKeyOf(question: Question?): String? {
+    val sharedGroup = question?.sharedGroup
+    if (sharedGroup?.isNotBlank() == true) return sharedGroup
+    val match = SHARED_ANSWER_RANGE_REGEX.find(question?.question.orEmpty())
+    val groups = match?.groupValues
+    if (groups != null && groups.size >= 3) {
+        return "${groups[1]}-${groups[2]}"
+    }
+    return null
 }
