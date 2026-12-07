@@ -47,22 +47,22 @@ object KnowledgeRetrieval {
         val otherChapter = hits.filter { it.subject != questionCategory }
         val result = mutableListOf<String>()
         // 第0条：来源说明，仅供判断相关性，不得直接当作出处引用
-        result.add("【片段来源说明】列表里的【片段N｜来源:{docTitle}｜科目:{subject}｜章:{chapter}｜节:{section}｜页码:{page】】仅供你判断片段相关性，**不得当出处引用**。出处只能照抄正文中的「章·节 p.N」原文。")
+        result.add("【片段来源说明】列表里的【片段N｜来源:…｜科目:…｜页码:…】仅供你判断片段相关性，**不得直接当作出处引用**。出处只能照抄片段正文中出现的「章·节 p.页码」原文；若正文没有页码/章节，写〔出处待补〕。")
         // 先取本章节（相关度优先），再补跨章（至少 1 条，若有候选）
         for (hit in sameChapter) {
             if (result.size >= topK + 1) break
-            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜章:${hit.chapter ?: "无"}｜节:${hit.section ?: "无"}｜页码:${hit.page ?: "无"}】${hit.text.take(300)}")
+            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜页码:无】${hit.text.take(300)}")
         }
         var crossAdded = false
         for (hit in otherChapter) {
             if (result.size >= topK + 1) break
-            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜章:${hit.chapter ?: "无"}｜节:${hit.section ?: "无"}｜页码:${hit.page ?: "无"}】${hit.text.take(300)}")
+            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜页码:无】${hit.text.take(300)}")
             crossAdded = true
         }
         // 若本章节已满 topK 且有跨章候选但尚未加入，替换掉最后一条本章节
         if (result.size == topK + 1 && sameChapter.size >= topK && otherChapter.isNotEmpty() && !crossAdded) {
             result.removeAt(topK)
-            result.add("【片段${topK}｜来源:${otherChapter.first().docTitle}｜科目:${otherChapter.first().subject}｜章:${otherChapter.first().chapter ?: "无"}｜节:${otherChapter.first().section ?: "无"}｜页码:${otherChapter.first().page ?: "无"}】${otherChapter.first().text.take(300)}")
+            result.add("【片段${topK}｜来源:${otherChapter.first().docTitle}｜科目:${otherChapter.first().subject}｜页码:无】${otherChapter.first().text.take(300)}")
         }
         result
     }.getOrDefault(emptyList())
