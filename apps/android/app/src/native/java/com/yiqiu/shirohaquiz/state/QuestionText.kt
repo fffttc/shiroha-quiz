@@ -19,9 +19,19 @@ object QuestionText {
         return digest.joinToString("") { byte -> "%02x".format(byte) }.take(12)
     }
 
-    /** 展示文本：有材料则「材料 + 残余」，否则原样返回。逐字不改，不做任何归一化。 */
+    /** 剥离题干尾部的「（N-M题共用备选答案）」整段，避免与 options 重复显示；仅以该标记开头才匹配，正文「A.」不受影响。 */
+    private val SHARED_STEM_TAIL = Regex("""[（(]\s*\d+\s*[-–~～]\s*\d+\s*题共用备选答案\s*[）)].*""", RegexOption.DOT_MATCHES_ALL)
+
+    /** 剥离「（N-M题共用备选答案）」标记起到末尾的整段；切完为空则回退原文（防呆）。 */
+    private fun stripSharedStemTail(text: String): String {
+        val cleaned = SHARED_STEM_TAIL.replace(text, "").trim()
+        return if (cleaned.isEmpty()) text else cleaned
+    }
+
+    /** 展示文本：有材料则「材料 + 残余」，否则原样返回；先剥离共用备选答案尾段。逐字不改，不做任何归一化。 */
     fun display(question: Question, material: String?): String {
-        return if (!question.materialId.isNullOrBlank() && material != null) material + question.question else question.question
+        val stem = stripSharedStemTail(question.question)
+        return if (!question.materialId.isNullOrBlank() && material != null) material + stem else stem
     }
 
     /** 编辑框文本：与展示一致；未设置材料时就是原题干。 */
@@ -48,7 +58,7 @@ object QuestionText {
      */
     fun flatten(question: Question, material: String?): Question {
         if (question.materialId.isNullOrBlank() || material == null) return question
-        return question.copy(question = material + question.question, materialId = null)
+        return question.copy(question = material + stripSharedStemTail(question.question), materialId = null)
     }
 }
 
