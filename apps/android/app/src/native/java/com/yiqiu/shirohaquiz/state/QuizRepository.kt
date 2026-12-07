@@ -253,7 +253,7 @@ object QuizRepository {
     private const val KEY_PRACTICE_PREFERRED_CUSTOM_COUNT = "practice_preferred_custom_count"
     private const val KEY_PRACTICE_PREFERRED_ORDER_MODE = "practice_preferred_order_mode"
     private const val KEY_PRACTICE_SESSION = "practice_session_snapshots"
-    /** 答题即进度：scopeType/scopeValue/contentHash/index/answeredKeys/questionCount，供恢复逻辑读取。 */
+    /** 答题即进度：scopeType/scopeValue/contentHash/index/answeredKeys/questionCount/draftSelections，供恢复逻辑读取。draftSelections 为每题当前已选选项草稿，草稿≠已提交，不污染已答集合。 */
     private const val KEY_PRACTICE_PROGRESS = "practice_progress_v1"
     private const val KEY_PRACTICE_SEQUENTIAL_PROGRESS = "practice_sequential_progress"
     private const val KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS = "practice_recite_sequential_progress"
@@ -307,6 +307,11 @@ object QuizRepository {
     val studyRecords = mutableStateListOf<StudyRecord>()
     /** 答题进度后台保存的串行锁，避免并发写坏 prefs。 */
     private val progressMutex = Mutex()
+    /** 当前会话每题已选选项草稿：题目 sessionKey -> 已选选项 key 列表。草稿≠已提交，不进入 answeredKeys。 */
+    private val practiceDraftSelections = mutableStateMapOf<String, List<String>>()
+    /** 供 UI 回填草稿：当前会话每题已选选项草稿副本。 */
+    val currentDraftSelections: Map<String, List<String>>
+        get() = practiceDraftSelections.toMap()
 
     var activeBankId by mutableStateOf<String?>(null)
     var practiceScopeType by mutableStateOf(PRACTICE_SCOPE_BANK)
@@ -1071,11 +1076,11 @@ private var appContext: Context? = null
         if (banks.none { it.id == bankId }) return
         // 切章节/切库前先把当前练习进度落盘，避免返回时从头开始
         persistPracticeSessionSnapshot(sync = true)
-        // 用当前（旧）currentPracticeScopeKey() 把 index+answeredKeys+contentHash 落盘到 KEY_PRACTICE_PROGRESS，
+        // 用当前（旧）currentPracticeScopeKey() 把 index+answeredKeys+contentHash+draftSelections 落盘到 KEY_PRACTICE_PROGRESS，
         // 以免 scope 变更后 old scope 快照对新键找不到
         val oldScopeKey = currentPracticeScopeKey()
         val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap())
         activeBankId = bankId
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
@@ -1094,7 +1099,7 @@ private var appContext: Context? = null
         persistPracticeSessionSnapshot(sync = true)
         val oldScopeKey = currentPracticeScopeKey()
         val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap())
         practiceScopeType = PRACTICE_SCOPE_GROUP
         practiceScopeValue = cleanGroupName
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -1109,7 +1114,7 @@ private var appContext: Context? = null
         persistPracticeSessionSnapshot(sync = true)
         val oldScopeKey = currentPracticeScopeKey()
         val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap())
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -5819,29 +5824,34 @@ private var appContext: Context? = null
         if (sync) editor.commit() else editor.apply()
     }
 
-    /** 答题即后台保存进度：供 UI 在每题作答后调用，不阻塞主线程，多次调用串行。 */
+    /** 答题即后台保存进度：供 UI 在每题作答后调用，不阻塞主线程，多次调用串行。
+     * draftSelections 为每题当前已选选项草稿（草稿≠已提交，不进入 answeredKeys）。 */
     fun persistPracticeProgressNow(
         scopeKey: String,
         index: Int,
-        answeredKeys: List<String>
+        answeredKeys: List<String>,
+        draftSelections: Map<String, List<String>> = emptyMap()
     ) {
         GlobalScope.launch(Dispatchers.IO) {
             progressMutex.withLock {
-                savePracticeProgressSync(scopeKey, index, answeredKeys)
+                savePracticeProgressSync(scopeKey, index, answeredKeys, draftSelections)
             }
         }
     }
 
-    /** 同步保存答题进度到 prefs KEY_PRACTICE_PROGRESS（切章节前调用，保证旧键落盘，不阻塞问题）。 */
+    /** 同步保存答题进度到 prefs KEY_PRACTICE_PROGRESS（切章节/退出前调用，保证旧键落盘，不阻塞问题）。 */
     private fun savePracticeProgressSync(
         scopeKey: String,
         index: Int,
-        answeredKeys: List<String>
+        answeredKeys: List<String>,
+        draftSelections: Map<String, List<String>> = emptyMap()
     ) {
         val context = appContext ?: return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val poolSize = activePracticePoolSources().size
         val contentHash = computePracticeContentHash(questionsToJsonArray(practiceQuestions))
+        val draftObj = JSONObject()
+        draftSelections.forEach { (k, v) -> draftObj.put(k, JSONArray(v)) }
         val root = JSONObject().apply {
             put("scopeType", practiceScopeType)
             put("scopeValue", practiceScopeValue)
@@ -5849,6 +5859,7 @@ private var appContext: Context? = null
             put("index", index)
             put("answeredKeys", JSONArray(answeredKeys))
             put("questionCount", poolSize)
+            put("draftSelections", draftObj)
         }
         prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).apply()
     }
@@ -5964,6 +5975,20 @@ private var appContext: Context? = null
                 val savedAnsweredKeys = buildList<String> {
                     val arr = root.getJSONArray("answeredKeys")
                     for (i in 0 until arr.length()) add(arr.getString(i))
+                }
+                // 恢复每题草稿（供 UI 回填，草稿≠已提交，不进入 answeredKeys）
+                practiceDraftSelections.clear()
+                val draftObj = root.optJSONObject("draftSelections")
+                if (draftObj != null) {
+                    val keys = draftObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val arr = draftObj.optJSONArray(k) ?: JSONArray()
+                        val list = buildList<String> {
+                            for (i in 0 until arr.length()) add(arr.getString(i))
+                        }
+                        practiceDraftSelections[k] = list
+                    }
                 }
                 // 按 scopeType + scopeValue + contentHash 匹配「同一进度档」
                 val currentPool = activePracticePoolSources()
