@@ -7520,7 +7520,7 @@ private var appContext: Context? = null
                     sequentialProgressToJson(practiceReciteSequentialProgress)
                 )
             }
-            editor.apply()
+            editor.commit()
             dirtyContentKeys.clear()
             if (banksDirty && !banksFlushed) dirtyContentKeys.add(KEY_BANKS)
             return
@@ -7540,7 +7540,7 @@ private var appContext: Context? = null
             practiceReciteSequentialProgress.toMap()
         } else null
 
-        editor.apply()
+        editor.commit()
         dirtyContentKeys.clear()
         if (banksDirty && !banksFlushed) dirtyContentKeys.add(KEY_BANKS)
 
@@ -7562,7 +7562,7 @@ private var appContext: Context? = null
                     reciteSnapshot?.let {
                         contentEditor.putString(KEY_PRACTICE_RECITE_SEQUENTIAL_PROGRESS, sequentialProgressToJson(it))
                     }
-                    contentEditor.apply()
+                    contentEditor.commit()
                 }
             }
         }
