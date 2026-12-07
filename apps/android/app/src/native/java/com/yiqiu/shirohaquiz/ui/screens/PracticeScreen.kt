@@ -2934,7 +2934,10 @@ fun PracticeScreen(
                 },
                 draftSelections = QuizRepository.currentDraftSelections.plus(
                     listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
-                )
+                ),
+                answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
+                    Pair(it.value.userAnswer, it.value.correct)
+                }
             )
             QuizRepository.endPracticeSession()
         }
@@ -3058,6 +3061,12 @@ fun PracticeScreen(
                 index = QuizRepository.practiceIndex,
                 answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
                     QuizRepository.practiceAnswerResults.containsKey(it)
+                },
+                draftSelections = QuizRepository.currentDraftSelections.plus(
+                    listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
+                ),
+                answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
+                    Pair(it.value.userAnswer, it.value.correct)
                 }
             )
             if (submitted != null) {
@@ -3646,7 +3655,10 @@ fun PracticeScreen(
                                             },
                                             draftSelections = QuizRepository.currentDraftSelections.plus(
                                                 listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
-                                            )
+                                            ),
+                                            answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
+                                                Pair(it.value.userAnswer, it.value.correct)
+                                            }
                                         )
                                     }
                                     if (shouldAutoSubmitInstant) {
@@ -4074,9 +4086,10 @@ fun PracticeScreen(
                         !practiceAnswerStatus.hasAnswer -> PracticeAnswerSheetStatus.UNANSWERED
                         practiceAnswerStatus.isDraftOnly && isBatchBeforeSubmit -> PracticeAnswerSheetStatus.ANSWERED
                         practiceAnswerStatus.isDraftOnly -> PracticeAnswerSheetStatus.UNANSWERED
-                        !practiceAnswerStatus.autoScored -> PracticeAnswerSheetStatus.PENDING_REVIEW
                         practiceAnswerStatus.correct == true -> PracticeAnswerSheetStatus.CORRECT
-                        else -> PracticeAnswerSheetStatus.INCORRECT
+                        practiceAnswerStatus.correct == false -> PracticeAnswerSheetStatus.INCORRECT
+                        !practiceAnswerStatus.autoScored -> PracticeAnswerSheetStatus.PENDING_REVIEW
+                        else -> PracticeAnswerSheetStatus.ANSWERED
                     }
                     PracticeAnswerSheetEntry(
                         index = index,
@@ -4128,7 +4141,10 @@ fun PracticeScreen(
                         },
                         draftSelections = QuizRepository.currentDraftSelections.plus(
                             listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
-                        )
+                        ),
+                        answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
+                            Pair(it.value.userAnswer, it.value.correct)
+                        }
                     )
                     QuizRepository.endPracticeSession()
                 }
