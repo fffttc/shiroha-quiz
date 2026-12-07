@@ -1011,11 +1011,19 @@ object ShirohaAiClient {
         val hasMatchField = root.has("matchesLocalAnswer") && !root.isNull("matchesLocalAnswer")
         val matchesLocalAnswer = if (hasMatchField) root.optBoolean("matchesLocalAnswer") else null
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().ifBlank { "MEDIUM" }
+        var analysisText = root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" }
+        // 兜底：确保出处标注与口诀结尾齐全，不编内容
+        if (!analysisText.contains("〔") && !analysisText.contains("未引用知识库")) {
+            analysisText = analysisText + "（本次未引用知识库）"
+        }
+        if (!analysisText.contains("口诀：")) {
+            analysisText = analysisText + "\n口诀：（略）"
+        }
         return AiSingleQuestionAnalysis(
             questionId = root.optString("questionId", fallbackQuestionId).ifBlank { fallbackQuestionId },
             suggestedAnswer = suggestedAnswer.takeIf { it.isNotBlank() }.orEmpty(),
             matchesLocalAnswer = matchesLocalAnswer,
-            analysis = root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" },
+            analysis = analysisText,
             confidence = confidence,
             needsReview = root.optBoolean("needsReview", confidence == "LOW"),
             warning = root.optString("warning").trim(),
