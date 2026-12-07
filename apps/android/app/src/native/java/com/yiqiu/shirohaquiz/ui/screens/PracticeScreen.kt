@@ -3616,7 +3616,6 @@ fun PracticeScreen(
                         }
                         Spacer(Modifier.height(if (QuizRepository.compactOptionsEnabled) 8.dp else 10.dp))
                     }
-                    }
                 }
                 QuestionType.BLANK -> {
                     if (isReciteMode) {
