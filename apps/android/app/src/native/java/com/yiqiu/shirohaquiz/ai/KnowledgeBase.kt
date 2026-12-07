@@ -87,6 +87,41 @@ object KnowledgeBase {
     /** 切块时携带章节/节/页码元信息。 */
     data class ChunkData(val text: String, val chapter: String?, val section: String?, val page: Int?)
 
+    private fun extractChapter(block: String): String? {
+        val lines = block.split("\n")
+        for (line in lines) {
+            val trimmed = line.trim()
+            val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
+            if (h == null) continue
+            if (Regex("第[\\d一二三四五六七八九十百千]+[章节]").find(h) != null) return h
+        }
+        return null
+    }
+
+    private fun extractSection(block: String): String? {
+        val lines = block.split("\n")
+        for (line in lines) {
+            val trimmed = line.trim()
+            val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
+            if (h == null) continue
+            if (Regex("[\\d一二三四五六七八九十]+、").find(h) != null) return h
+        }
+        return null
+    }
+
+    private fun extractPage(block: String): Int? {
+        val patterns = listOf(
+            Regex("p[．.]\\s*(\\d+)"),
+            Regex("页码\\s*[:：]\\s*(\\d+)"),
+            Regex("第\\s*(\\d+)\\s*页")
+        )
+        for (pattern in patterns) {
+            val m = pattern.find(block)
+            if (m != null) return m.groupValues[1].toInt()
+        }
+        return null
+    }
+
     /** 把长文切成带重叠的块，并为每块解析标题层级与页码。 */
     fun chunk(text: String): List<ChunkData> {
         val clean = text.replace("\r\n", "\n").trim()
@@ -122,41 +157,6 @@ object KnowledgeBase {
             start = maxOf(cut - CHUNK_OVERLAP, start + 1)
         }
         return out.filter { it.text.isNotBlank() }
-    }
-
-    private fun extractChapter(block: String): String? {
-        val lines = block.split("\n")
-        for (line in lines) {
-            val trimmed = line.trim()
-            val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
-            if (h == null) continue
-            if (Regex("第[\\d一二三四五六七八九十百千]+[章节]").find(h) != null) return h
-        }
-        return null
-    }
-
-    private fun extractSection(block: String): String? {
-        val lines = block.split("\n")
-        for (line in lines) {
-            val trimmed = line.trim()
-            val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
-            if (h == null) continue
-            if (Regex("[\\d一二三四五六七八九十]+、").find(h) != null) return h
-        }
-        return null
-    }
-
-    private fun extractPage(block: String): Int? {
-        val patterns = listOf(
-            Regex("p[．.]\\s*(\\d+)"),
-            Regex("页码\\s*[:：]\\s*(\\d+)"),
-            Regex("第\\s*(\\d+)\\s*页")
-        )
-        for (pattern in patterns) {
-            val m = pattern.find(block)
-            if (m != null) return m.groupValues[1].toInt()
-        }
-        return null
     }
 
     /**
