@@ -65,7 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.CheckBox
+import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.yiqiu.shirohaquiz.sync.sync.SyncScheduler
@@ -4088,7 +4088,7 @@ fun PracticeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    CheckBox(
+                                    Checkbox(
                                         checked = opt.key in overrideSelectedKeys,
                                         onChecked = { checked ->
                                             if (checked) overrideSelectedKeys += opt.key
