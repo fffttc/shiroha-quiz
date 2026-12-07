@@ -5875,7 +5875,29 @@ private var appContext: Context? = null
             put("draftSelections", draftObj)
             put("answeredDetails", detailObj)
         }
-        prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).apply()
+        prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).commit()
+    }
+
+    /** 立即同步落盘当前练习进度（index/已答/草稿/详情），供 UI 在 onStop/onPause（App 退到后台、被划掉前）调用一次。
+     * 返回即落盘完成（内部走 commit()，可安全在 IO 线程或主线程调用）。 */
+    fun flushPracticeProgress() {
+        val scopeKey = currentPracticeScopeKey()
+        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+        val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+        progressMutex.withLock {
+            savePracticeProgressSync(scopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        }
+    }
+
+    /** 轻量同步落盘：只更新 index（翻题/上一题/下一题/跳题时调用），其余字段沿用当前内存值。
+     * 返回即落盘完成。 */
+    fun savePracticeProgressIndexSync(index: Int) {
+        val scopeKey = currentPracticeScopeKey()
+        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+        val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+        progressMutex.withLock {
+            savePracticeProgressSync(scopeKey, index, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        }
     }
 
     /** 把当前内存里的这一场写成快照；每答一题、改草稿、切题、退出都会调用。 */
