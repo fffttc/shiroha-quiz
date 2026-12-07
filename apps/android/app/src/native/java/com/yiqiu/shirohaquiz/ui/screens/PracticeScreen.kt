@@ -2329,7 +2329,7 @@ fun PracticeScreen(
     val question = QuizRepository.currentPracticeQuestion()
     // B 型题（共用备选答案）：默认收起选项，避免同组题重复铺开
     val sharedGroup = question?.sharedGroup
-    val isSharedQuestion = sharedGroup.isNotBlank() || SHARED_ANSWER_RANGE_REGEX.find(question?.question.orEmpty()) != null
+    val isSharedQuestion = sharedGroup?.isNotBlank() == true || SHARED_ANSWER_RANGE_REGEX.find(question?.question.orEmpty()) != null
     // 同一组内第一题：按 practiceQuestions 里首次出现该 sharedGroup 的位置判定
     val sharedGroupFirstIdx = practiceQuestions.indexOfFirst { it.sharedGroup == sharedGroup }
     val currentIdx = practiceQuestions.indexOfFirst { it.id == question?.id }
