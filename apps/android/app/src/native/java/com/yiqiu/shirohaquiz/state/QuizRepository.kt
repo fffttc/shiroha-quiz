@@ -1669,8 +1669,8 @@ private var appContext: Context? = null
 
     private fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
 
-    /** 题目会话 key（答案覆盖层的 map key 复用此规则）。 */
-    fun questionKeyOf(question: Question): String = practiceHistoryKey(question.bankId ?: "", question.id)
+    /** 题目会话 key（答案覆盖层的 map key 复用此规则：bankId#questionId）。 */
+    fun questionKeyOf(question: Question): String = currentPracticeSessionKey() ?: practiceHistoryKey("", question.id)
 
     /** 取生效中的正确答案：有覆盖返回覆盖值，否则返回题库原答案。不改题库文件。 */
     fun effectiveCorrectAnswers(question: Question): List<String> {
