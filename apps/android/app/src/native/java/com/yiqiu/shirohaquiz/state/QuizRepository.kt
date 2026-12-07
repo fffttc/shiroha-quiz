@@ -49,6 +49,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.text.Regex
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
@@ -301,7 +303,7 @@ object QuizRepository {
     val favoriteQuestions = mutableStateListOf<FavoriteQuestionEntry>()
     val studyRecords = mutableStateListOf<StudyRecord>()
     /** 答题进度后台保存的串行锁，避免并发写坏 prefs。 */
-    private val progressMutex = kotlinx.coroutines.Mutex()
+    private val progressMutex = Mutex()
 
     var activeBankId by mutableStateOf<String?>(null)
     var practiceScopeType by mutableStateOf(PRACTICE_SCOPE_BANK)
@@ -491,7 +493,7 @@ object QuizRepository {
     val practiceSequentialProgress = mutableStateMapOf<String, Int>()
     private val practiceReciteSequentialProgress = mutableStateMapOf<String, Int>()
     private val practiceQuestionBankIds = mutableStateMapOf<String, String>()
-    private var practiceQuestionSessionKeys by mutableStateOf<List<String>>(emptyList())
+    var practiceQuestionSessionKeys by mutableStateOf<List<String>>(emptyList())
     private var practiceStartedAt by mutableStateOf<Long?>(null)
 
     /** 当前这一场的开始时刻；界面用它区分「换了一场」，0 表示没在练。 */
@@ -1659,7 +1661,7 @@ private var appContext: Context? = null
         val context = appContext ?: return@buildSet
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val json = prefs.getString(KEY_PRACTICE_PROGRESS, null)
-        if (json.isNotBlank()) {
+        if (json?.isNotBlank() == true) {
             try {
                 val root = JSONObject(json)
                 val arr = root.getJSONArray("answeredKeys")
@@ -5820,7 +5822,7 @@ private var appContext: Context? = null
         index: Int,
         answeredKeys: List<String>
     ) {
-        kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        GlobalScope.launch(Dispatchers.IO) {
             progressMutex.withLock {
                 savePracticeProgressSync(scopeKey, index, answeredKeys)
             }
@@ -5949,7 +5951,7 @@ private var appContext: Context? = null
         val context = appContext ?: return false
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val progressJson = prefs.getString(KEY_PRACTICE_PROGRESS, null)
-        if (progressJson.isNotBlank()) {
+        if (progressJson?.isNotBlank() == true) {
             try {
                 val root = JSONObject(progressJson)
                 val savedScopeType = root.optString("scopeType", null)
@@ -5964,7 +5966,7 @@ private var appContext: Context? = null
                 val currentPool = activePracticePoolSources()
                 if (savedScopeType == practiceScopeType
                     && savedScopeValue == practiceScopeValue
-                    && savedContentHash.isNotBlank()
+                    && savedContentHash?.isNotBlank() == true
                     && savedContentHash == computePracticeContentHash(
                         questionsToJsonArray(currentPool.map { it.question }))) {
                     // 恢复 index（夹到当前池有效范围）
