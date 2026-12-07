@@ -1333,7 +1333,7 @@ private var appContext: Context? = null
 
     fun currentPracticeScopeSummary(): String {
         val scopeBanks = currentPracticeScopeBanks()
-        val total = scopeBanks.sumOf { bank -> (bankQuestionCount(bank.id) - slashedProblemCount(bank)).coerceAtLeast(0) }
+        val total = scopeBanks.sumOf { bank -> bankQuestionCount(bank.id, excludeSubjective = true) }
         return if (practiceScopeType == PRACTICE_SCOPE_GROUP) {
             "${scopeBanks.size} 个题库 · $total 题"
         } else {
@@ -1368,6 +1368,7 @@ private var appContext: Context? = null
         return scopeBanks.flatMap { sourceBank ->
             sourceBank.questions
                 .filterNot { isQuestionSlashed(sourceBank.id, it) }
+                .filter { it.type in objectiveQuestionTypes() }
                 .map { question ->
                     PracticeQuestionSource(
                         bankId = sourceBank.id,
@@ -5869,15 +5870,12 @@ private var appContext: Context? = null
 
     private fun resumeSavedPracticeSessionInternal(): Boolean {
         val snapshot = savedPracticeSessionForCurrentScope() ?: return false
-        // contentHash 不匹配则视为过期快照，不恢复作答
-        //  1. contentHash 为空（旧快照兼容）视为匹配，照常恢复作答
-        //  2. 两边都非空且不相等时才判过期
-        //  3. 过期时只 return false，不删除，留给后续显式清理
+        // contentHash 为空或与新算结果不相等，均视为无可恢复进度，不恢复作答。
+        // 非空且相等时才恢复；不删除快照，留给后续显式清理。
         // 校验端与写入端同用 computePracticeContentHash，保证一致性
         val snapshotJsonArray = JSONArray(snapshot.questionsJson.toString())
         val newContentHash = computePracticeContentHash(snapshotJsonArray)
-        if (snapshot.contentHash.isNotBlank() && newContentHash != snapshot.contentHash) {
-            // two sides are both non-empty and not equal → expired
+        if (snapshot.contentHash.isBlank() || newContentHash != snapshot.contentHash) {
             return false // only return false, do not discard/delete
         }
         val parsed = runCatching { parseQuestionsArray(JSONArray(snapshot.questionsJson)) }
@@ -7440,13 +7438,18 @@ private var appContext: Context? = null
             bank.questions.count { isQuestionSlashed(bank.id, it) }
         }
 
-    /** 题目数：未加载的库以索引为准，绝不为此解析题目体。 */
-    fun bankQuestionCount(bankId: String): Int {
+    /** 题目数：未加载的库以索引为准，绝不为此解析题目体。excludeSubjective 为真时只统计客观题。 */
+    fun bankQuestionCount(bankId: String, excludeSubjective: Boolean = false): Int {
         val bank = banks.firstOrNull { it.id == bankId } ?: return 0
-        return if (unloadedBankIds.contains(bankId)) {
+        val count = if (unloadedBankIds.contains(bankId)) {
             indexedBankQuestionCounts[bankId] ?: bank.questions.size
         } else {
             bank.questions.size
+        }
+        return if (excludeSubjective) {
+            bank.questions.filter { it.type in objectiveQuestionTypes() }.size
+        } else {
+            count
         }
     }
 
