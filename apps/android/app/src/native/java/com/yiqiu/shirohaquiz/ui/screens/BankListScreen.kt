@@ -259,7 +259,7 @@ fun BankListScreen(
             val groupName = entry.key
             val banksInGroup = entry.value.sortedWith(chapterDisplayOrder)
             val isExpanded = groupName in expandedGroups
-            val totalQuestions = banksInGroup.sumOf { QuizRepository.bankQuestionCount(it.id) }
+            val totalQuestions = banksInGroup.sumOf { QuizRepository.bankQuestionCount(it.id, excludeSubjective = true) }
 
             item(key = "g:$groupName") {
                 GlassCard {
@@ -410,7 +410,7 @@ private fun BankCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusChip("${QuizRepository.bankQuestionCount(bank.id)} 题", selected = true)
+                StatusChip("${QuizRepository.bankQuestionCount(bank.id, excludeSubjective = true)} 题", selected = true)
                 if (isPracticeScope) {
                     Spacer(Modifier.width(6.dp))
                     StatusChip("练习范围", selected = true)
