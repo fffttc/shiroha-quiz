@@ -299,7 +299,7 @@ private fun FavoriteScopeDialog(
                     selectedScopeKey = selectedScopeKey,
                     bankScopeKey = { bank -> FAVORITE_SCOPE_BANK_PREFIX + bank.id },
                     bankDesc = { bank ->
-                        "收藏 ${favoriteCountByBank[bank.id] ?: 0} 题 · 共 ${QuizRepository.bankQuestionCount(bank.id)} 题"
+                        "收藏 ${favoriteCountByBank[bank.id] ?: 0} 题 · 共 ${QuizRepository.bankQuestionCount(bank.id, excludeSubjective = true)} 题"
                     },
                     onSelect = onSelect
                 )
