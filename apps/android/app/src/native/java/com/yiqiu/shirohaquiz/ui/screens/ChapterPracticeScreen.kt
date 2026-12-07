@@ -301,7 +301,7 @@ fun ChapterPracticeScreen(
                     val groupName = entry.key
                     val banksInGroup = entry.value.sortedWith(chapterDisplayOrder)
                     val isExpanded = query.trim().isNotBlank() || groupName in expandedGroups
-                    val totalQuestions = banksInGroup.sumOf { QuizRepository.bankQuestionCount(it.id) }
+                    val totalQuestions = banksInGroup.sumOf { QuizRepository.bankQuestionCount(it.id, excludeSubjective = true) }
 
                     GlassCard(contentPadding = 16.dp) {
                         Row(
@@ -424,7 +424,7 @@ private fun ChapterRow(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(ShirohaSpacing.Xs)) {
                 Text(
-                    text = "${QuizRepository.bankQuestionCount(bank.id)} 题",
+                    text = "${QuizRepository.bankQuestionCount(bank.id, excludeSubjective = true)} 题",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
