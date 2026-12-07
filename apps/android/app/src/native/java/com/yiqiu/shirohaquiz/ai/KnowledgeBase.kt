@@ -6,6 +6,7 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.Result
 import kotlin.math.sqrt
+import kotlin.text.Regex
 
 /**
  * 知识库：按科目导入 Markdown/纯文本，切块后用 embedding 建索引，供 AI 补解析检索。
@@ -19,7 +20,7 @@ import kotlin.math.sqrt
 object KnowledgeBase {
 
     data class DocInfo(val id: String, val title: String, val addedAt: Long, val chunkCount: Int, val vectorized: Boolean = false)
-    data class Hit(val subject: String, val docTitle: String, val text: String, val score: Float)
+    data class Hit(val subject: String, val docTitle: String, val text: String, val score: Float, val chapter: String? = null, val section: String? = null, val page: Int? = null)
     data class ImportResult(val chunks: Int, val vectorized: Boolean, val docId: String)
     data class RebuildResult(val built: Int, val remaining: Int)
 
@@ -83,13 +84,72 @@ object KnowledgeBase {
 
     fun totalChunks(context: Context): Int = load(context).optJSONArray("chunks")?.length() ?: 0
 
-    /** 把长文切成带重叠的块。 */
-    fun chunk(text: String): List<String> {
+    /** 切块时携带章节/节/页码元信息。 */
+    data class ChunkData(val text: String, val chapter: String?, val section: String?, val page: Int?)
+
+    /** 把长文切成带重叠的块，并为每块解析标题层级与页码。 */
+    fun chunk(text: String): List<ChunkData> {
         val clean = text.replace("\r\n", "\n").trim()
         if (clean.isEmpty()) return emptyList()
-        if (clean.length <= CHUNK_SIZE) return listOf(clean)
-        val out = ArrayList<String>()
+        if (clean.length <= CHUNK_SIZE) {
+            return listOf(ChunkData(clean, extractChapter(clean), extractSection(clean), extractFirstPageNumber(clean)))
+        }
+        val out = ArrayList<ChunkData>()
         var start = 0
+        // 当前章/节/页码状态（跨块传递）
+        var currentChapter: String? = null
+        var currentSection: String? = null
+        var currentPage: Int? = null
+
+        fun updateHeadings(block: String) {
+            val lines = block.split("\n")
+            for (line in lines) {
+                val trimmed = line.trim()
+                val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
+                if (h == null) continue
+                if (Regex("第[\\d一二三四五六七八九十百千]+[章节]").find(h) != null) {
+                    currentChapter = h
+                } else if (Regex("[\\d一二三四五六七八九十]+、").find(h) != null) {
+                    currentSection = h
+                }
+            }
+        }
+
+        fun extractPage(block: String): Int? {
+            val patterns = listOf(
+                Regex("p[．.]\\s*(\\d+)"),
+                Regex("页码\\s*[:：]\\s*(\\d+)"),
+                Regex("第\\s*(\\d+)\\s*页")
+            )
+            for (pattern in patterns) {
+                val m = pattern.find(block)
+                if (m != null) return m.groupValues[1].toInt()
+            }
+            return null
+        }
+
+        fun extractChapter(block: String): String? {
+            val lines = block.split("\n")
+            for (line in lines) {
+                val trimmed = line.trim()
+                val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
+                if (h == null) continue
+                if (Regex("第[\\d一二三四五六七八九十百千]+[章节]").find(h) != null) return h
+            }
+            return null
+        }
+
+        fun extractSection(block: String): String? {
+            val lines = block.split("\n")
+            for (line in lines) {
+                val trimmed = line.trim()
+                val h = Regex("^#{1,3}\\s+(.+)").find(trimmed)?.groupValues?.get(1)?.trim()
+                if (h == null) continue
+                if (Regex("[\\d一二三四五六七八九十]+、").find(h) != null) return h
+            }
+            return null
+        }
+
         while (start < clean.length) {
             val end = minOf(start + CHUNK_SIZE, clean.length)
             var cut = end
@@ -99,11 +159,17 @@ object KnowledgeBase {
                 val idx = window.lastIndexOfAny(charArrayOf('\n', '。', '；', '.', ';'))
                 if (idx > CHUNK_SIZE / 2) cut = start + idx + 1
             }
-            out.add(clean.substring(start, cut).trim())
+            val chunkText = clean.substring(start, cut).trim()
+
+            updateHeadings(chunkText)
+            val page = extractPage(chunkText)
+            if (page != null) currentPage = page
+
+            out.add(ChunkData(chunkText, currentChapter, currentSection, currentPage))
             if (cut >= clean.length) break
             start = maxOf(cut - CHUNK_OVERLAP, start + 1)
         }
-        return out.filter { it.isNotBlank() }
+        return out.filter { it.text.isNotBlank() }
     }
 
     /**
@@ -130,14 +196,17 @@ object KnowledgeBase {
         val chunks = root.optJSONArray("chunks") ?: JSONArray().also { root.put("chunks", it) }
 
         val docId = "doc_" + System.currentTimeMillis()
-        pieces.forEachIndexed { i, piece ->
+        pieces.forEachIndexed { i, cd ->
             chunks.put(
                 JSONObject()
                     .put("id", "${docId}_$i")
                     .put("subject", subject)
                     .put("docId", docId)
                     .put("docTitle", title)
-                    .put("text", piece)
+                    .put("text", cd.text)
+                    .put("chapter", cd.chapter)
+                    .put("section", cd.section)
+                    .put("page", cd.page)
                     .put("vec", "")
                     .put("vectorized", false)
             )
@@ -333,7 +402,16 @@ object KnowledgeBase {
             scored.add(Triple(score, c.optString("text"), c))
         }
         return scored.sortedByDescending { it.first }.take(topK).map {
-            Hit(it.third.optString("subject"), it.third.optString("docTitle"), it.second, it.first)
+            val c = it.third
+            Hit(
+                c.optString("subject"),
+                c.optString("docTitle"),
+                c.optString("text"),
+                it.first,
+                c.optString("chapter").takeIf { it.isNotBlank() },
+                c.optString("section").takeIf { it.isNotBlank() },
+                if (c.has("page")) c.optInt("page") else null
+            )
         }
     }
 
