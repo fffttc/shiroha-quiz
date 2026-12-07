@@ -2928,7 +2928,7 @@ fun PracticeScreen(
                     QuizRepository.practiceAnswerResults.containsKey(it)
                 },
                 draftSelections = QuizRepository.currentDraftSelections.plus(
-                    listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                    listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
                 )
             )
             QuizRepository.endPracticeSession()
@@ -3641,7 +3641,7 @@ fun PracticeScreen(
                                                 QuizRepository.practiceAnswerResults.containsKey(it)
                                             },
                                             draftSelections = QuizRepository.currentDraftSelections.plus(
-                                                listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                                                listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
                                             )
                                         )
                                     }
@@ -4123,7 +4123,7 @@ fun PracticeScreen(
                             QuizRepository.practiceAnswerResults.containsKey(it)
                         },
                         draftSelections = QuizRepository.currentDraftSelections.plus(
-                            listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                            listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
                         )
                     )
                     QuizRepository.endPracticeSession()
