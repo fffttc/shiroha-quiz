@@ -86,7 +86,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle.Event.ON_STOP
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -2320,6 +2323,18 @@ fun PracticeScreen(
             QuizRepository.resumeSavedPracticeSession()
         }
     }
+    // 后台兜底：App 退到后台、被划掉前同步落盘进度，避免丢失已答题目
+    DisposableEffect(Unit) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == ON_STOP) {
+                QuizRepository.flushPracticeProgress()
+            }
+        }
+        LocalLifecycleOwner.current.lifecycle.addObserver(observer)
+        onDispose {
+            LocalLifecycleOwner.current.lifecycle.removeObserver(observer)
+        }
+    }
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val autoNextScope = rememberCoroutineScope()
@@ -2953,6 +2968,7 @@ fun PracticeScreen(
                 if (currentReviewPosition > 0) QuizRepository.goToPracticeQuestion(batchReviewIndexes[currentReviewPosition - 1])
             } else {
                 QuizRepository.previousQuestion()
+                QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
             }
         }
         val goNextPractice = {
@@ -2982,10 +2998,16 @@ fun PracticeScreen(
             ?: unsubmittedIndexes.firstOrNull { it < QuizRepository.practiceIndex }
         val startUnsubmittedReview = {
             isUnsubmittedReviewMode = true
-            firstUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
+            firstUnsubmittedIndex?.let { idx ->
+                QuizRepository.goToPracticeQuestion(idx)
+                QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
+            }
         }
         val goToNextUnsubmittedQuestion = {
-            nextUnsubmittedIndex?.let(QuizRepository::goToPracticeQuestion)
+            nextUnsubmittedIndex?.let { idx ->
+                QuizRepository.goToPracticeQuestion(idx)
+                QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
+            }
         }
         val scheduleInstantAutoNextAfterSubmit: (String, Int, Boolean) -> Unit = { autoNextQuestionId, autoNextIndex, correct ->
             if (correct &&
@@ -3020,6 +3042,7 @@ fun PracticeScreen(
                         QuizRepository.currentPracticeSessionKey() == autoNextQuestionId
                     ) {
                         QuizRepository.nextQuestion()
+                        QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
                     }
                 }
             }
@@ -3491,6 +3514,7 @@ fun PracticeScreen(
                                 batchReviewWrongOnly = true
                                 if (QuizRepository.practiceIndex !in batchWrongIndexes) {
                                     QuizRepository.goToPracticeQuestion(batchWrongIndexes.first())
+                                    QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
                                 }
                             }
                         }
@@ -4111,6 +4135,7 @@ fun PracticeScreen(
                             batchReviewWrongOnly = false
                         }
                         QuizRepository.goToPracticeQuestion(index)
+                        QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
                         showPracticeAnswerSheet = false
                         autoNextScope.launch { screenScrollState.scrollTo(0) }
                     },
