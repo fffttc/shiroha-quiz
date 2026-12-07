@@ -15,6 +15,7 @@ import java.net.SocketTimeoutException
 import android.content.Context
 import java.net.UnknownHostException
 import java.util.LinkedHashSet
+import kotlin.text.Regex
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -1012,7 +1013,8 @@ object ShirohaAiClient {
         val matchesLocalAnswer = if (hasMatchField) root.optBoolean("matchesLocalAnswer") else null
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().ifBlank { "MEDIUM" }
         var analysisText = normalizeJsonEscapedText(root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" })
-        // 兜底：确保出处标注与口诀结尾齐全，不编内容
+        // 兜底：把不可定位的知识库出处标签统一替换为“出处待补”，其余括号内容不动
+        analysisText = sanitizeAnalysisOutcome(analysisText)
         if (!analysisText.contains("〔") && !analysisText.contains("未引用知识库")) {
             analysisText = analysisText + "（本次未引用知识库）"
         }
@@ -1030,6 +1032,18 @@ object ShirohaAiClient {
             structuredMissing = missing,
             truncated = false
         )
+    }
+
+    /** 把不可定位的知识库出处标签统一替换为“出处待补”，其余括号内容不动。 */
+    private fun sanitizeAnalysisOutcome(text: String): String {
+        var t = text
+        // 〔文件名.md·...〕
+        t = t.replace(Regex("""〔[^〕]*\.md[^〕]*〕"""), "（出处待补）")
+        // 〔...·药理/药剂/化学...〕
+        t = t.replace(Regex("""〔[^〕]*·(药理|药剂|化学)[^〕]*〕"""), "（出处待补）")
+        // （知识库…）
+        t = t.replace(Regex("""（知识库[^）]*）"""), "（出处待补）")
+        return t
     }
 
     private fun parseSingleQuestionFollowUp(
