@@ -977,7 +977,7 @@ object ShirohaAiClient {
             val item = items.optJSONObject(index) ?: return@mapNotNull null
             AiAnalysisSuggestion(
                 questionId = item.optString("questionId"),
-                analysis = item.optString("analysis"),
+                analysis = normalizeJsonEscapedText(item.optString("analysis")),
                 needHumanReview = item.optBoolean("needHumanReview", false),
                 confidence = item.optDouble("confidence", 0.0)
             ).takeIf { it.questionId.isNotBlank() && it.analysis.isNotBlank() }
@@ -1011,7 +1011,7 @@ object ShirohaAiClient {
         val hasMatchField = root.has("matchesLocalAnswer") && !root.isNull("matchesLocalAnswer")
         val matchesLocalAnswer = if (hasMatchField) root.optBoolean("matchesLocalAnswer") else null
         val confidence = root.optString("confidence", "MEDIUM").trim().uppercase().ifBlank { "MEDIUM" }
-        var analysisText = root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" }
+        var analysisText = normalizeJsonEscapedText(root.optString("analysis").trim().ifBlank { "AI 未返回有效解析。" })
         // 兜底：确保出处标注与口诀结尾齐全，不编内容
         if (!analysisText.contains("〔") && !analysisText.contains("未引用知识库")) {
             analysisText = analysisText + "（本次未引用知识库）"
@@ -1048,7 +1048,7 @@ object ShirohaAiClient {
         }
         return AiSingleQuestionFollowUpResult(
             reply = root.optString("reply").trim().ifBlank { "AI 未返回有效追问回复。" },
-            revisedAnalysis = root.optString("revisedAnalysis").trim().ifBlank { fallbackAnalysis.trim() },
+            revisedAnalysis = normalizeJsonEscapedText(root.optString("revisedAnalysis").trim().ifBlank { fallbackAnalysis.trim() }),
             confidence = confidence,
             needsReview = root.optBoolean("needsReview", confidence == "LOW"),
             warning = root.optString("warning").trim()
@@ -1217,7 +1217,7 @@ object ShirohaAiClient {
                 options = options,
                 answer = answers,
                 blankAnswers = if (type == QuestionType.BLANK) blankAnswers else emptyList(),
-                analysis = item.optString("analysis").trim(),
+                analysis = normalizeJsonEscapedText(item.optString("analysis").trim()),
                 category = item.optString("category").trim(),
                 score = score,
                 subject = item.optString("subject").trim(),
@@ -1273,6 +1273,21 @@ object ShirohaAiClient {
     private fun String.nullIfBlankOrLiteralNull(): String? {
         val clean = trim()
         return clean.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+    }
+
+    /**
+     * 规范化 JSON 字符串中的转义字符：
+     * - 字面 "\\n"（反斜杠+n 两字符）-> 真换行
+     * - 字面 "\\t" -> 制表符
+     * - 字面 "\\r" -> 回车符
+     * org.json 库会自动解码标准 JSON 转义（\n \t \r \\ \" 等），但模型偶尔输出双重转义（\\n），导致拿到字面 \n。
+     * 此函数兼容两种情况：若已有真换行则保留；若有字面 \\n 则再解码一次。
+     */
+    private fun normalizeJsonEscapedText(value: String): String {
+        return value
+            .replace("\\n", "\n")   // 字面 \n -> 真换行
+            .replace("\\t", "\t")   // 字面 \t -> 制表
+            .replace("\\r", "\r")   // 字面 \r -> 回车
     }
 
     private fun extractJsonObjectOrNull(content: String): String? {
