@@ -1475,8 +1475,14 @@ private var appContext: Context? = null
             reciteMode = useReciteProgress
         )
         val count = questionCount.coerceIn(1, source.size)
-        val selectedSources = source.drop(startIndex).take(count)
+        // 取题集从第 0 题开始、数量 = count，不受已做题影响；已做只决定续做时的落点，不截取题集
+        val selectedSources = source.take(count)
         if (selectedSources.isEmpty()) return false
+        // 续做时跳转到第一道未做的题（用已答记录判断）；若全做完则回到第 0 题（已完成标记由文案层处理）
+        val practicedKeys = practicedQuestionKeys()
+        val restoreIndex = selectedSources.indexOfFirst {
+            practiceHistoryKey(it.bankId, it.question.id) !in practicedKeys
+        }.takeIf { it >= 0 } ?: 0
         val started = startPracticeSession(
             questionCount = selectedSources.size,
             allowedTypes = allowedTypes.ifEmpty { objectiveQuestionTypes() },
@@ -1489,6 +1495,7 @@ private var appContext: Context? = null
             sessionScopeName = currentPracticeScopeLabel()
         )
         if (started) {
+            practiceIndex = restoreIndex
             val nextIndex = startIndex + selectedSources.size
             practiceSequentialBankId = progressKey
             practiceSequentialStartIndex = startIndex
