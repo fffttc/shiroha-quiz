@@ -1066,6 +1066,11 @@ private var appContext: Context? = null
         if (banks.none { it.id == bankId }) return
         // 切章节/切库前先把当前练习进度落盘，避免返回时从头开始
         persistPracticeSessionSnapshot(sync = true)
+        // 用当前（旧）currentPracticeScopeKey() 把 index+answeredKeys+contentHash 落盘到 KEY_PRACTICE_PROGRESS，
+        // 以免 scope 变更后 old scope 快照对新键找不到
+        val oldScopeKey = currentPracticeScopeKey()
+        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
         activeBankId = bankId
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
@@ -1082,6 +1087,9 @@ private var appContext: Context? = null
         if (banks.none { normalizeBankGroupName(it.groupName) == cleanGroupName }) return false
         // 切章节/切范围前先把当前练习进度落盘
         persistPracticeSessionSnapshot(sync = true)
+        val oldScopeKey = currentPracticeScopeKey()
+        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
         practiceScopeType = PRACTICE_SCOPE_GROUP
         practiceScopeValue = cleanGroupName
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -1094,6 +1102,9 @@ private var appContext: Context? = null
         if (banks.none { it.id == bankId }) return false
         // 切章节/切范围前先把当前练习进度落盘
         persistPracticeSessionSnapshot(sync = true)
+        val oldScopeKey = currentPracticeScopeKey()
+        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys)
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -1645,6 +1656,19 @@ private var appContext: Context? = null
     private fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
 
     private fun practicedQuestionKeys(): Set<String> = buildSet {
+        val context = appContext ?: return@buildSet
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_PRACTICE_PROGRESS, null)
+        if (json.isNotBlank()) {
+            try {
+                val root = JSONObject(json)
+                val arr = root.getJSONArray("answeredKeys")
+                for (i in 0 until arr.length()) {
+                    add(arr.getString(i))
+                }
+                return@buildSet
+            } catch (e: Exception) { /* 回落 studyRecords */ }
+        }
         studyRecords.forEach { record ->
             record.questionResults.forEach resultLoop@{ result ->
                 val sourceBankId = result.sourceBankId?.takeIf { it.isNotBlank() }
@@ -5790,8 +5814,7 @@ private var appContext: Context? = null
         if (sync) editor.commit() else editor.apply()
     }
 
-    /** 答题即后台保存进度：供 UI 在每题作答后调用，不阻塞主线程，多次调用串行。
-     * 写入 scopeType/scopeValue/contentHash/index/answeredKeys/questionCount，缺一不可。 */
+    /** 答题即后台保存进度：供 UI 在每题作答后调用，不阻塞主线程，多次调用串行。 */
     fun persistPracticeProgressNow(
         scopeKey: String,
         index: Int,
@@ -5799,23 +5822,30 @@ private var appContext: Context? = null
     ) {
         kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             progressMutex.withLock {
-                val context = appContext ?: return@withLock
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val poolSize = activePracticePoolSources().size
-                val contentHash = computePracticeContentHash(
-                    questionsToJsonArray(practiceQuestions)
-                )
-                val root = JSONObject().apply {
-                    put("scopeType", practiceScopeType)
-                    put("scopeValue", practiceScopeValue)
-                    put("contentHash", contentHash)
-                    put("index", index)
-                    put("answeredKeys", JSONArray(answeredKeys))
-                    put("questionCount", poolSize)
-                }
-                prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).apply()
+                savePracticeProgressSync(scopeKey, index, answeredKeys)
             }
         }
+    }
+
+    /** 同步保存答题进度到 prefs KEY_PRACTICE_PROGRESS（切章节前调用，保证旧键落盘，不阻塞问题）。 */
+    private fun savePracticeProgressSync(
+        scopeKey: String,
+        index: Int,
+        answeredKeys: List<String>
+    ) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val poolSize = activePracticePoolSources().size
+        val contentHash = computePracticeContentHash(questionsToJsonArray(practiceQuestions))
+        val root = JSONObject().apply {
+            put("scopeType", practiceScopeType)
+            put("scopeValue", practiceScopeValue)
+            put("contentHash", contentHash)
+            put("index", index)
+            put("answeredKeys", JSONArray(answeredKeys))
+            put("questionCount", poolSize)
+        }
+        prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).apply()
     }
 
     /** 把当前内存里的这一场写成快照；每答一题、改草稿、切题、退出都会调用。 */
@@ -5915,6 +5945,49 @@ private var appContext: Context? = null
         runCatching { resumeSavedPracticeSessionInternal() }.getOrDefault(false)
 
     private fun resumeSavedPracticeSessionInternal(): Boolean {
+        // 优先读答题即进度持久化的新记录（KEY_PRACTICE_PROGRESS，含 answeredKeys + index + contentHash）
+        val context = appContext ?: return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val progressJson = prefs.getString(KEY_PRACTICE_PROGRESS, null)
+        if (progressJson.isNotBlank()) {
+            try {
+                val root = JSONObject(progressJson)
+                val savedScopeType = root.optString("scopeType", null)
+                val savedScopeValue = root.optString("scopeValue", null)
+                val savedContentHash = root.optString("contentHash", null)
+                val savedIndex = root.optInt("index", 0)
+                val savedAnsweredKeys = buildList<String> {
+                    val arr = root.getJSONArray("answeredKeys")
+                    for (i in 0 until arr.length()) add(arr.getString(i))
+                }
+                // 按 scopeType + scopeValue + contentHash 匹配「同一进度档」
+                val currentPool = activePracticePoolSources()
+                if (savedScopeType == practiceScopeType
+                    && savedScopeValue == practiceScopeValue
+                    && savedContentHash.isNotBlank()
+                    && savedContentHash == computePracticeContentHash(
+                        questionsToJsonArray(currentPool.map { it.question }))) {
+                    // 恢复 index（夹到当前池有效范围）
+                    val poolSize = currentPool.size
+                    practiceIndex = savedIndex.coerceIn(0, (poolSize - 1).coerceAtLeast(0))
+                    // 恢复题目队列与 sessionKeys（供 currentPracticeQuestion 使用）
+                    practiceQuestions = currentPool.map { it.question }.toMutableList()
+                    practiceQuestionSessionKeys = practiceQuestions.indices.map {
+                        practiceHistoryKey(currentPool[it].bankId, currentPool[it].question.id)
+                    }
+                    // 恢复已答集合：标记已答 sessionKey，供 restoreIndex 与显示用；读不到则回落旧快照
+                    practiceSessionResults.clear()
+                    practiceAnswerResults.clear()
+                    for (key in savedAnsweredKeys) {
+                        practiceSessionResults[key] = true
+                    }
+                    practiceRestoredFromSnapshot = true
+                    practiceLastResult = null
+                    restorePracticeSelectionForCurrentQuestion()
+                    return true
+                }
+            } catch (e: Exception) { /* 回落旧快照逻辑 */ }
+        }
         val snapshot = savedPracticeSessionForCurrentScope() ?: return false
         // 仅以 scopeType + scopeName（bankId/组名）+ contentHash 判定「同一进度档」；不同库/内容已变则丢弃
         if (snapshot.scopeType != practiceScopeType || snapshot.scopeName != practiceScopeValue) {
