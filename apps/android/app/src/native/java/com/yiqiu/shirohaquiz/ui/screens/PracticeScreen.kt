@@ -207,7 +207,10 @@ fun PracticeQuickEditScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                StatusChip("第 ${if (question.type == QuestionType.JUDGE) "判断" else ""}${question.number.ifBlank { "-" }} 题")
+                val position = QuizRepository.practiceIndex + 1
+                val positionLabel = "第 ${if (question.type == QuestionType.JUDGE) "判断" else ""}$position 题" +
+                    (if (question.number.isNotBlank() && question.number.toIntOrNull() != position) "（原书题号 ${question.number}）" else "")
+                StatusChip(positionLabel)
                 StatusChip(typeLabel(question))
                 StatusChip("保留题型")
             }
@@ -2327,14 +2330,13 @@ fun PracticeScreen(
     }
     val practiceQuestions = QuizRepository.activePracticeQuestions()
     val question = QuizRepository.currentPracticeQuestion()
-    // B 型题（共用备选答案）：默认收起选项，避免同组题重复铺开
     val questionGroupKey = groupKeyOf(question)
-    val isSharedQuestion = questionGroupKey != null
+    val hasAnySharedGroup = practiceQuestions.any { it.sharedGroup?.isNotBlank() == true }
+    val isSharedQuestion = hasAnySharedGroup && questionGroupKey != null
     // 同一组内第一题：按 practiceQuestions 里首次出现该 groupKey 的位置判定
     val currentIdx = practiceQuestions.indexOfFirst { it.id == question?.id }
     val sharedGroupFirstIdx = practiceQuestions.indexOfFirst { groupKeyOf(it) == questionGroupKey }
     val isSharedGroupFirst = questionGroupKey == null || currentIdx < 0 || sharedGroupFirstIdx == currentIdx
-    var sharedOptionsExpanded by remember(question?.id, questionGroupKey) { mutableStateOf(false) }
     val result = QuizRepository.practiceLastResult
     val isReciteMode = QuizRepository.practiceReciteModeEnabled
     val slashedVersion = QuizRepository.slashedQuestions.joinToString("|") { "${it.bankId}:${it.questionKey}" }
@@ -2453,6 +2455,7 @@ fun PracticeScreen(
             reciteMode = setupReciteMode
         ) + 1
     }
+    val sequentialRangeCount = selectedQuestionCount.coerceIn(1, selectedAvailable.coerceAtLeast(1))
     val sequentialRangePreview = remember(
         practiceScopeKey,
         selectedQuestionCount,
@@ -2464,7 +2467,7 @@ fun PracticeScreen(
         setupReciteMode
     ) {
         QuizRepository.sequentialPracticeRangePreview(
-            questionCount = selectedQuestionCount,
+            questionCount = sequentialRangeCount,
             allowedTypes = effectiveSelectedTypes,
             startMode = sequentialStartMode,
             customStartNumber = sequentialCustomStartNumber,
@@ -2473,8 +2476,16 @@ fun PracticeScreen(
         )
     }
     val sequentialRangeText = sequentialRangePreview?.let { (start, end) ->
-        val range = if (start == end) "本次范围：第 ${start} 题" else "本次范围：第 ${start} - ${end} 题"
-        if (setupReciteMode) "背题进度：第 ${sequentialProgressStartNumber} 题 · $range" else range
+        val count = sequentialRangeCount
+        val startIndex = start - 1
+        val range = if (start == end) "第 $start 题" else "第 $start–$end 题"
+        val body = if (startIndex > 0) {
+            "续做 $range（共 $count 题，已做 $startIndex）"
+        } else {
+            "$range（共 $count 题）"
+        }
+        val prefix = if (setupReciteMode) "背题进度：第 ${sequentialProgressStartNumber} 题 · " else ""
+        "本次范围：$prefix$body"
     }
     val startPracticeWithSettings = setup@{
         // 当前范围有没做完的场次就直接接上，别重新洗牌把做过的题冲掉。
@@ -3563,18 +3574,6 @@ fun PracticeScreen(
                 QuestionType.SINGLE,
                 QuestionType.MULTIPLE,
                 QuestionType.JUDGE -> {
-                    if (isSharedQuestion && !isSharedGroupFirst && !sharedOptionsExpanded) {
-                        GlassCard {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    "选项见本组开头（第 ${maxOf(sharedGroupFirstIdx, 0) + 1} 题）",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                TextButton(onClick = { sharedOptionsExpanded = true }) { Text("展开选项") }
-                            }
-                        }
-                    } else {
                     displayOptions.forEach { option ->
                         Box(modifier = Modifier.fillMaxWidth().questionInkLayer(questionInk, "option:${option.originalKey}")) {
                         QuizOptionCard(
