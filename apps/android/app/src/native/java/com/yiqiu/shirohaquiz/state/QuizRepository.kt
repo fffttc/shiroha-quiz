@@ -200,6 +200,8 @@ object QuizRepository {
     const val PRACTICE_SCOPE_GROUP = "GROUP"
 
     private const val PREFS_NAME = "shiroha_quiz_native"
+    /** 答案覆盖层：Map<questionKey, JSONArray(选项key列表)>。优先级高于题库原答案，不改题库文件。 */
+    private const val KEY_ANSWER_OVERRIDES = "answer_overrides_v1"
     private const val KEY_BANKS = "banks"
     private const val KEY_ACTIVE_BANK_ID = "active_bank_id"
     private const val KEY_BANK_INDEX = "bank_index"
@@ -1666,6 +1668,50 @@ private var appContext: Context? = null
     }
 
     private fun practiceHistoryKey(bankId: String, questionId: String): String = "$bankId#$questionId"
+
+    /** 题目会话 key（答案覆盖层的 map key 复用此规则）。 */
+    fun questionKeyOf(question: Question): String = practiceHistoryKey(question.bankId ?: "", question.id)
+
+    /** 取生效中的正确答案：有覆盖返回覆盖值，否则返回题库原答案。不改题库文件。 */
+    fun effectiveCorrectAnswers(question: Question): List<String> {
+        val context = appContext ?: return question.answer
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_ANSWER_OVERRIDES, null)
+        if (json?.isNotBlank() == true) {
+            try {
+                val root = JSONObject(json)
+                val key = questionKeyOf(question)
+                if (root.has(key)) {
+                    val arr = root.getJSONArray(key)
+                    return buildList { for (i in 0 until arr.length()) add(arr.getString(i)) }
+                }
+            } catch (e: Exception) { /* 回落题库原答案 */ }
+        }
+        return question.answer
+    }
+
+    /** 设置某题的答案覆盖（同步 commit，返回即落盘）。 */
+    fun setAnswerOverride(questionKey: String, answers: List<String>) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_ANSWER_OVERRIDES, null)
+        val root = if (json?.isNotBlank() == true) try { JSONObject(json) } catch (e: Exception) { JSONObject() } else JSONObject()
+        root.put(questionKey, JSONArray(answers))
+        prefs.edit().putString(KEY_ANSWER_OVERRIDES, root.toString()).commit()
+    }
+
+    /** 清除某题的答案覆盖（同步 commit）。 */
+    fun clearAnswerOverride(questionKey: String) {
+        val context = appContext ?: return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_ANSWER_OVERRIDES, null)
+        if (json?.isNotBlank() != true) return
+        try {
+            val root = JSONObject(json)
+            root.remove(questionKey)
+            prefs.edit().putString(KEY_ANSWER_OVERRIDES, root.toString()).commit()
+        } catch (e: Exception) { /* 忽略，保持现状 */ }
+    }
 
     private fun practicedQuestionKeys(): Set<String> = buildSet {
         val context = appContext ?: return@buildSet
@@ -3537,13 +3583,13 @@ private var appContext: Context? = null
             if (question.options.isNotEmpty()) {
                 sb.append("**选项：**\n")
                 question.options.forEach { opt ->
-                    val mark = if (question.answer.contains(opt.key)) " （正确答案）" else ""
+                    val mark = if (effectiveCorrectAnswers(question).contains(opt.key)) " （正确答案）" else ""
                     sb.append("- ${opt.key}. ${opt.text}${mark}\n")
                 }
                 sb.append("\n")
             }
 
-            sb.append("**正确答案：** ${question.answer.joinToString(",")}\n\n")
+            sb.append("**正确答案：** ${effectiveCorrectAnswers(question).joinToString(",")}\n\n")
             sb.append("**你的答案：** ${if (userAnswer.isEmpty()) "未作答" else userAnswer.joinToString(",")}\n\n")
             sb.append("**解析：** ${question.analysis.ifBlank { "暂无解析" }}\n\n")
 
@@ -6763,7 +6809,7 @@ private var appContext: Context? = null
         val referenceAnswer = temporaryReferenceAnswer
             ?.map { it.trim() }
             ?.filter { it.isNotBlank() }
-            ?: question.answer
+            ?: effectiveCorrectAnswers(question)
         val hasReferenceAnswer = if (question.type == QuestionType.CLOZE) {
             ClozeSupport.hasCompleteReference(question)
         } else if (structuredBlank && temporaryReferenceAnswer == null) {
