@@ -1865,7 +1865,7 @@ private fun SingleQuestionAiAnalysisPanel(
                 onClick = onSave
             )
             ActionPillButton(
-                icon = Icons.Rounded.Edit,
+                icon = Icons.Rounded.EditNote,
                 text = "改本题答案",
                 primary = false,
                 enabled = question != null && !isLoading,
