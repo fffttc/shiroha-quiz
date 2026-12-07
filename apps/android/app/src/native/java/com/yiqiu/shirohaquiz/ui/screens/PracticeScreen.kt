@@ -138,6 +138,7 @@ import com.yiqiu.shirohaquiz.ui.text.latex.LatexTextOrFallback
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -2322,6 +2323,7 @@ fun PracticeScreen(
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val autoNextScope = rememberCoroutineScope()
+    var draftSaveJob by remember { mutableStateOf<Job?>(null) }
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
         mutableStateMapOf<String, SingleQuestionAiSessionState>()
     }
@@ -2911,14 +2913,25 @@ fun PracticeScreen(
         val batchDraftAnsweredCount = QuizRepository.practiceDraftAnsweredCount()
         var showBatchSubmitConfirm by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
         var batchMissingAnswerAiRunning by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
-        var showExitPracticeConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
+
         var showUnsubmittedCompleteConfirm by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
         var isUnsubmittedReviewMode by rememberSaveable(practiceQuestions.size) { mutableStateOf(false) }
 
         BackHandler(
-            enabled = !showExitPracticeConfirm && !showBatchSubmitConfirm && !showPracticeAnswerSheet && !showUnsubmittedCompleteConfirm
+            enabled = !showBatchSubmitConfirm && !showPracticeAnswerSheet && !showUnsubmittedCompleteConfirm
         ) {
-            showExitPracticeConfirm = true
+            // 退出不再弹框确认：默认保存当前进度+草稿+位置，直接返回上一页
+            QuizRepository.persistPracticeProgressNow(
+                scopeKey = QuizRepository.currentPracticeScopeKey(),
+                index = QuizRepository.practiceIndex,
+                answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
+                    QuizRepository.practiceAnswerResults.containsKey(it)
+                },
+                draftSelections = QuizRepository.currentDraftSelections.plus(
+                    listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                )
+            )
+            QuizRepository.endPracticeSession()
         }
 
         var batchReviewWrongOnly by rememberSaveable(practiceQuestions.size, QuizRepository.practiceBatchSubmitted, batchGroupStart) { mutableStateOf(false) }
@@ -3586,7 +3599,12 @@ fun PracticeScreen(
                         QuizOptionCard(
                             label = option.displayKey,
                             text = option.text,
-                            selected = displayedSelection.any { it.trim().equals(option.originalKey, ignoreCase = true) },
+                            selected = if (effectiveResult != null) {
+                                displayedSelection.any { it.trim().equals(option.originalKey, ignoreCase = true) }
+                            } else {
+                                QuizRepository.currentDraftSelections[QuizRepository.currentPracticeSessionKey()]
+                                    ?.contains(option.originalKey) == true
+                            },
                             resultStyle = practiceOptionResultStyle(
                                 optionKey = option.originalKey,
                                 correctAnswers = effectiveCorrectAnswersForDisplay,
@@ -3612,6 +3630,21 @@ fun PracticeScreen(
                                         answers = QuizRepository.selectedAnswer,
                                         submitted = false
                                     )
+                                    // 选项草稿即时保存（防抖 300ms；退出前会强制同步保存一次）
+                                    draftSaveJob?.cancel()
+                                    draftSaveJob = autoNextScope.launch {
+                                        delay(300)
+                                        QuizRepository.persistPracticeProgressNow(
+                                            scopeKey = QuizRepository.currentPracticeScopeKey(),
+                                            index = QuizRepository.practiceIndex,
+                                            answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
+                                                QuizRepository.practiceAnswerResults.containsKey(it)
+                                            },
+                                            draftSelections = QuizRepository.currentDraftSelections.plus(
+                                                listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                                            )
+                                        )
+                                    }
                                     if (shouldAutoSubmitInstant) {
                                         submitCurrentPracticeQuestion()
                                     } else if (shouldBatchAutoNext) {
@@ -3831,25 +3864,6 @@ fun PracticeScreen(
                 )
             }
 
-            if (showExitPracticeConfirm) {
-                PracticeExitConfirmDialog(
-                    canSaveProgress = !isPracticeComplete && QuizRepository.canSaveSequentialProgressOnPracticeExit(),
-                    reciteMode = isReciteMode,
-                    onDismiss = { showExitPracticeConfirm = false },
-                    onDirectExit = {
-                        showExitPracticeConfirm = false
-                        if (isPracticeComplete) {
-                            QuizRepository.completePracticeSession()
-                        } else {
-                            QuizRepository.endPracticeSession()
-                        }
-                    },
-                    onSaveAndExit = {
-                        showExitPracticeConfirm = false
-                        QuizRepository.endPracticeSessionSavingSequentialProgress()
-                    }
-                )
-            }
 
             if (isReciteMode || effectiveResult != null) {
                 val temporaryAiAnswerText = currentTemporaryAiDisplayAnswer.takeIf { it.isNotBlank() }
@@ -4100,7 +4114,20 @@ fun PracticeScreen(
             }
             QuizSessionExitIconButton(
                 contentDescription = "退出练习",
-                onClick = { showExitPracticeConfirm = true }
+                onClick = {
+                    // 退出不再弹框确认：默认保存当前进度+草稿+位置，直接返回上一页
+                    QuizRepository.persistPracticeProgressNow(
+                        scopeKey = QuizRepository.currentPracticeScopeKey(),
+                        index = QuizRepository.practiceIndex,
+                        answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
+                            QuizRepository.practiceAnswerResults.containsKey(it)
+                        },
+                        draftSelections = QuizRepository.currentDraftSelections.plus(
+                            listOf(QuizRepository.currentPracticeSessionKey() to QuizRepository.selectedAnswer)
+                        )
+                    )
+                    QuizRepository.endPracticeSession()
+                }
             )
         }
     }
