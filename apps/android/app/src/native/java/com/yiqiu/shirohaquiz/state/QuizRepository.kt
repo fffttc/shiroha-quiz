@@ -6041,7 +6041,7 @@ private var appContext: Context? = null
                     if (answeredDetails.isNotEmpty()) {
                         for ((key, pair) in answeredDetails) {
                             practiceSessionResults[key] = pair.second
-                            val questionObj = currentPool.find { practiceHistoryKey(it.bankId, it.question.id) == key }?.question
+                            val questionObj = currentPool.find { practiceHistoryKey(it.bankId, it.question.id) == key }?.question ?: continue
                             practiceAnswerResults[key] = StudyQuestionResult(
                                 question = questionObj,
                                 userAnswer = pair.first,
