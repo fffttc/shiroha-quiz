@@ -65,7 +65,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import com.yiqiu.shirohaquiz.sync.sync.SyncScheduler
@@ -1864,22 +1863,6 @@ private fun SingleQuestionAiAnalysisPanel(
                 fillWidthContent = true,
                 onClick = onSave
             )
-            ActionPillButton(
-                icon = Icons.Rounded.EditNote,
-                text = "改本题答案",
-                primary = false,
-                enabled = question != null && !isLoading,
-                modifier = Modifier
-                    .weight(0.9f)
-                    .height(46.dp),
-                fillWidthContent = true,
-                onClick = {
-                    question?.let { q ->
-                        overrideSelectedKeys = effectiveCorrectAnswers(q).toMutableSet()
-                        showAnswerOverrideDialog = true
-                    }
-                }
-            )
         }
 
         when (session.loadingAction) {
@@ -2338,9 +2321,6 @@ fun PracticeScreen(
             QuizRepository.resumeSavedPracticeSession()
         }
     }
-    // 改本题答案对话框状态：记录当前勾选的选项 key，初始化为生效的正确答案
-    var showAnswerOverrideDialog by remember { mutableStateOf(false) }
-    var overrideSelectedKeys by remember { mutableSetOf<String>() }
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val autoNextScope = rememberCoroutineScope()
@@ -2357,7 +2337,6 @@ fun PracticeScreen(
     LaunchedEffect(question?.id) {
         val draft = QuizRepository.currentDraftSelections[QuizRepository.currentPracticeSessionKey().orEmpty()] ?: emptyList()
         QuizRepository.selectedAnswer = draft
-        overrideSelectedKeys.clear()
     }
     val questionGroupKey = groupKeyOf(question)
     val hasAnySharedGroup = practiceQuestions.any { it.sharedGroup?.isNotBlank() == true }
@@ -3068,7 +3047,7 @@ fun PracticeScreen(
         val effectiveCorrectAnswersForDisplay = currentMissingAnswerAiState
             .takeIf { it.status == MissingAnswerAiReferenceStatus.READY && it.referenceAnswer.isNotEmpty() }
             ?.let { state -> optionCorrectAnswersForDisplay(question.copy(answer = state.referenceAnswer)) }
-            ?: effectiveCorrectAnswers(question)
+            ?: optionCorrectAnswersForDisplay(question)
         val hasLocalReferenceAnswer = practiceQuestionHasUsableReferenceAnswer(question)
         val shouldUseMissingAnswerAi = question.type != QuestionType.CLOZE &&
             QuizRepository.aiMissingAnswerReferenceEnabled && !hasLocalReferenceAnswer
@@ -4067,63 +4046,6 @@ fun PracticeScreen(
                         TextButton(onClick = { showSingleQuestionAiSaveConfirm = false }) {
                             Text("取消")
                         }
-                    }
-                )
-            }
-
-            if (showAnswerOverrideDialog) {
-                val currentQuestion = QuizRepository.currentPracticeQuestion()
-                AlertDialog(
-                    onDismissRequest = {
-                        showAnswerOverrideDialog = false
-                        overrideSelectedKeys.clear()
-                    },
-                    title = { Text("改本题答案") },
-                    text = {
-                        Column {
-                            Text("选择正确答案（多选题可多选）：", style = MaterialTheme.typography.bodyMedium)
-                            Spacer(Modifier.height(8.dp))
-                            currentQuestion?.options?.forEachIndexed { index, opt ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = opt.key in overrideSelectedKeys,
-                                        onChecked = { checked ->
-                                            if (checked) overrideSelectedKeys += opt.key
-                                            else overrideSelectedKeys -= opt.key
-                                        }
-                                    ) {
-                                        Text("${opt.key}. ${opt.text}")
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            currentQuestion?.let { q ->
-                                QuizRepository.setAnswerOverride(QuizRepository.questionKeyOf(q), overrideSelectedKeys.toList())
-                            }
-                            showAnswerOverrideDialog = false
-                            overrideSelectedKeys.clear()
-                        }) { Text("确认") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            showAnswerOverrideDialog = false
-                            overrideSelectedKeys.clear()
-                        }) { Text("取消") }
-                    },
-                    secondaryConfirmButton = {
-                        TextButton(onClick = {
-                            currentQuestion?.let { q ->
-                                QuizRepository.clearAnswerOverride(QuizRepository.questionKeyOf(q))
-                            }
-                            showAnswerOverrideDialog = false
-                            overrideSelectedKeys.clear()
-                        }) { Text("恢复题库原答案") }
                     }
                 )
             }
