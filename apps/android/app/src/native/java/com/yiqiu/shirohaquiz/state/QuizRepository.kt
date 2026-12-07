@@ -52,8 +52,7 @@ import kotlin.text.Regex
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.locks.ReentrantLock
 
 const val DEFAULT_BANK_GROUP_NAME = "未分组"
 
@@ -306,7 +305,7 @@ object QuizRepository {
     val favoriteQuestions = mutableStateListOf<FavoriteQuestionEntry>()
     val studyRecords = mutableStateListOf<StudyRecord>()
     /** 答题进度后台保存的串行锁，避免并发写坏 prefs。 */
-    private val progressMutex = Mutex()
+    private val progressMutex = ReentrantLock()
     /** 当前会话每题已选选项草稿：题目 sessionKey -> 已选选项 key 列表。草稿≠已提交，不进入 answeredKeys。 */
     private val practiceDraftSelections = mutableStateMapOf<String, List<String>>()
     /** 供 UI 回填草稿：当前会话每题已选选项草稿副本。 */
@@ -5838,8 +5837,11 @@ private var appContext: Context? = null
         answeredDetails: Map<String, Pair<List<String>, Boolean>> = emptyMap()
     ) {
         GlobalScope.launch(Dispatchers.IO) {
-            progressMutex.withLock {
+            progressMutex.lock()
+            try {
                 savePracticeProgressSync(scopeKey, index, answeredKeys, draftSelections, answeredDetails)
+            } finally {
+                progressMutex.unlock()
             }
         }
     }
@@ -5884,8 +5886,11 @@ private var appContext: Context? = null
         val scopeKey = currentPracticeScopeKey()
         val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
         val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
-        progressMutex.withLock {
+        progressMutex.lock()
+        try {
             savePracticeProgressSync(scopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        } finally {
+            progressMutex.unlock()
         }
     }
 
@@ -5895,8 +5900,11 @@ private var appContext: Context? = null
         val scopeKey = currentPracticeScopeKey()
         val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
         val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
-        progressMutex.withLock {
+        progressMutex.lock()
+        try {
             savePracticeProgressSync(scopeKey, index, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        } finally {
+            progressMutex.unlock()
         }
     }
 
