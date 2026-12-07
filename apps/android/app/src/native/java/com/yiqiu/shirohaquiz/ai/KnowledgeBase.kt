@@ -92,7 +92,7 @@ object KnowledgeBase {
         val clean = text.replace("\r\n", "\n").trim()
         if (clean.isEmpty()) return emptyList()
         if (clean.length <= CHUNK_SIZE) {
-            return listOf(ChunkData(clean, extractChapter(clean), extractSection(clean), extractFirstPageNumber(clean)))
+            return listOf(ChunkData(clean, extractChapter(clean), extractSection(clean), extractPage(clean)))
         }
         val out = ArrayList<ChunkData>()
         var start = 0
