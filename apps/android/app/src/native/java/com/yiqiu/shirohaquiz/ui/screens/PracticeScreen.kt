@@ -2278,7 +2278,7 @@ private fun compactTypeLabel(type: QuestionType): String = when (type) {
 }
 
 private fun typeLabel(question: Question): String = when {
-    question.sharedGroup.isNotBlank() || (question.type == QuestionType.SINGLE && SHARED_ANSWER_RANGE_REGEX.find(question.question) != null) -> "共用备选答案"
+    question.sharedGroup?.isNotBlank() == true || (question.type == QuestionType.SINGLE && SHARED_ANSWER_RANGE_REGEX.find(question.question) != null) -> "共用备选答案"
     question.type == QuestionType.SINGLE -> "单选题"
     question.type == QuestionType.MULTIPLE -> "多选题"
     question.type == QuestionType.JUDGE -> "判断题"
