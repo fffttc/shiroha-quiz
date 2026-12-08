@@ -55,7 +55,7 @@ class QuizRepositoryLogicTest {
     }
 
     @Test
-    fun `sortByTypeRank stable sort SINGLE then MULTIPLE then JUDGE`() {
+    fun `sortByTypeRank stable sort SINGLE then JUDGE then MULTIPLE`() {
         val single1 = Question(id = "q1", number = "1", type = QuestionType.SINGLE, question = "s1", options = emptyList(), answer = listOf("A"))
         val multi1 = Question(id = "q2", number = "2", type = QuestionType.MULTIPLE, question = "m1", options = emptyList(), answer = listOf("A", "B"))
         val judge1 = Question(id = "q3", number = "3", type = QuestionType.JUDGE, question = "j1", options = emptyList(), answer = listOf("A"))
@@ -67,15 +67,15 @@ class QuizRepositoryLogicTest {
 
         assertEquals(QuestionType.SINGLE, sorted[0].type)
         assertEquals(QuestionType.SINGLE, sorted[1].type)
-        assertEquals(QuestionType.MULTIPLE, sorted[2].type)
-        assertEquals(QuestionType.JUDGE, sorted[3].type)
+        assertEquals(QuestionType.JUDGE, sorted[2].type)
+        assertEquals(QuestionType.MULTIPLE, sorted[3].type)
         // Verify stable sort: first SINGLE (single1) comes before second SINGLE (single2)
         assertEquals("q1", sorted[0].id)
         assertEquals("q4", sorted[1].id)
     }
 
     @Test
-    fun `sortByTypeRank CLOZE and BLANK same rank as JUDGE`() {
+    fun `sortByTypeRank JUDGE before CLOZE before BLANK`() {
         val cloze = Question(id = "q1", number = "1", type = QuestionType.CLOZE, question = "c1", options = emptyList(), answer = listOf("A"))
         val blank = Question(id = "q2", number = "2", type = QuestionType.BLANK, question = "b1", options = emptyList(), answer = listOf("A"))
         val judge = Question(id = "q3", number = "3", type = QuestionType.JUDGE, question = "j1", options = emptyList(), answer = listOf("A"))
@@ -83,10 +83,14 @@ class QuizRepositoryLogicTest {
         val input = listOf(cloze, blank, judge)
         val sorted = input.sortedBy { QuizRepository.QUESTION_TYPE_RANK[it.type] ?: 9 }
 
-        // All have rank 2, stable sort preserves original order
-        assertEquals("q1", sorted[0].id)
-        assertEquals("q2", sorted[1].id)
-        assertEquals("q3", sorted[2].id)
+        // JUDGE(15) sorts before CLOZE(30), CLOZE before BLANK(35)
+        assertEquals(QuestionType.JUDGE, sorted[0].type)
+        assertEquals(QuestionType.CLOZE, sorted[1].type)
+        assertEquals(QuestionType.BLANK, sorted[2].type)
+        // Verify stable sort preserves input order within each type
+        assertEquals("q3", sorted[0].id)
+        assertEquals("q1", sorted[1].id)
+        assertEquals("q2", sorted[2].id)
     }
 
     @Test
