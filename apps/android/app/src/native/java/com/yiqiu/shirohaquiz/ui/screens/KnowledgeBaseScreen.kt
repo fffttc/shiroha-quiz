@@ -59,6 +59,8 @@ fun KnowledgeBaseScreen(
 
     var rebuildProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var rebuildingDocId by remember { mutableStateOf<String?>(null) }
+    // 导入进度：stage=切块中/建向量，done/total。让用户看得见进度、知道是否卡住。
+    var importProgress by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
 
     val allSubjects = (KnowledgeBase.subjects(context) + QuizRepository.banks.map { it.groupName }).distinct()
 
@@ -68,6 +70,7 @@ fun KnowledgeBaseScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         busy = true
         status = "正在读取文件…"
+        importProgress = Triple("读取文件", 0, 0)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
@@ -83,11 +86,14 @@ fun KnowledgeBaseScreen(
                         apiBaseUrl = QuizRepository.aiApiBaseUrl,
                         apiKey = QuizRepository.aiApiKey,
                         embeddingModel = QuizRepository.aiEmbeddingModel
-                    )
-                    "已导入《$name》，切块 ${result.chunks} 个，${if (result.vectorized) "已建向量" else "未建向量"}"
+                    ) { stage, done, total ->
+                        importProgress = Triple(stage, done, total)
+                    }
+                    "已导入《$name》，切块 ${result.chunks} 个，${if (result.vectorized) "已建向量" else "未建向量（可点重建向量补，断点续传）"}"
                 }
             }
             busy = false
+            importProgress = null
             status = result.getOrElse { "导入失败：${it.message ?: "未知错误"}" }
             refreshTick++
         }
@@ -147,6 +153,15 @@ fun KnowledgeBaseScreen(
                 Text(
                     "共 ${KnowledgeBase.totalChunks(context)} 块（刷新 $refreshTick）",
                     style = MaterialTheme.typography.bodySmall
+                )
+            }
+            importProgress?.let { (stage, done, total) ->
+                Spacer(Modifier.height(6.dp))
+                val label = if (total > 0) "$stage $done / $total（${done * 100 / total}%）" else "$stage…"
+                Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                LinearProgressIndicator(
+                    progress = if (total > 0) done.toFloat() / total else 0f,
+                    modifier = Modifier.fillMaxWidth().height(4.dp)
                 )
             }
             status?.let {

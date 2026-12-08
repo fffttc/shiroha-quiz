@@ -163,8 +163,10 @@ object KnowledgeBase {
         text: String,
         apiBaseUrl: String,
         apiKey: String,
-        embeddingModel: String
+        embeddingModel: String,
+        onProgress: ((stage: String, done: Int, total: Int) -> Unit)? = null
     ): ImportResult {
+        onProgress?.invoke("切块中", 0, 0)
         val pieces = chunkWithPos(text)
         require(pieces.isNotEmpty()) { "文档内容为空，无法导入。" }
 
@@ -202,21 +204,17 @@ object KnowledgeBase {
         )
         save(context, root)
 
-        // 尝试建向量（失败不抛异常，保持 vectorized=false）
-        var vectorized = false
-        runCatching {
-            val vectors = ShirohaAiClient.embedTexts(apiBaseUrl, apiKey, embeddingModel, pieces.map { it.text }, inputType = "passage")
-            require(vectors.size == pieces.size) { "向量数量与文本块不一致。" }
-            for (i in pieces.indices) {
-                val c = chunks.optJSONObject(firstChunkIndex + i) ?: continue
-                c.put("vec", encode(vectors[i]))
-                c.put("vectorized", true)
-            }
-            val lastDoc = docs.optJSONObject(docs.length() - 1) ?: return@runCatching
-            lastDoc.put("vectorized", true)
-            save(context, root)
-            vectorized = true
-        }.getOrElse { }
+        // 建向量：复用 rebuildVectors 的分批+每批落盘+断点续传，并把进度透传给 UI。
+        // 旧实现是一次性 embedTexts 全量请求——块多时慢且中途退出会断在半路、界面无进度。
+        onProgress?.invoke("建向量", 0, pieces.size)
+        val rebuild = rebuildVectors(
+            context = context,
+            docId = docId,
+            apiBaseUrl = apiBaseUrl,
+            apiKey = apiKey,
+            embeddingModel = embeddingModel
+        ) { done, total -> onProgress?.invoke("建向量", done, total) }
+        val vectorized = rebuild.getOrNull()?.let { it.built + it.remaining > 0 } ?: false
 
         return ImportResult(pieces.size, vectorized, docId)
     }
