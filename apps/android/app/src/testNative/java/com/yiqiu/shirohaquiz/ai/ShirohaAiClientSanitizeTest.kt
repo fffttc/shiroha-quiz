@@ -31,4 +31,18 @@ class ShirohaAiClientSanitizeTest {
             ShirohaAiClient.sanitizeAnalysisOutcome("〔药理学·第一章 第一节〕")
         )
     }
+
+    @Test fun regularPharmacologyKnowledgeIsKept() {
+        assertEquals(
+            "〔常规药理知识〕",
+            ShirohaAiClient.sanitizeAnalysisOutcome("〔常规药理知识〕")
+        )
+    }
+
+    @Test fun fakeLabelBecomesPending() {
+        assertEquals(
+            "（出处待补）（出处待补）",
+            ShirohaAiClient.sanitizeAnalysisOutcome("（题库解析及常规药理知识）（出处待补）")
+        )
+    }
 }

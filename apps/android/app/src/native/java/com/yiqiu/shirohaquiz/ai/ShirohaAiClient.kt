@@ -1071,10 +1071,16 @@ object ShirohaAiClient {
         }
         // （知识库…）
         t = t.replace(Regex("""（知识库[^）]*）"""), "（出处待补）")
+        // 自造标签（题库解析及常规药理知识）属非法出处，替换为（出处待补）
+        t = t.replace(Regex("""（题库解析及常规药理知识）"""), "（出处待补）")
         // 〔...〕 若仍不含章/节定位，视为不可定位出处，替换为（出处待补）（防止 .md 规范化后漏掉，如〔某本书〕）
+        // 〔常规药理知识〕是唯一允许的非片段来源标注，原样保留，不替换。
         t = t.replace(Regex("""〔[^〕]*〕""")) { m ->
             val body = m.value
-            if (body.contains(Regex("""第[0-9一二三四五六七八九十百千]+[章节]"""))) m.value else "（出处待补）"
+            val inner = body.substring(1, body.length - 1)
+            if (inner == "常规药理知识") body
+            else if (body.contains(Regex("""第[0-9一二三四五六七八九十百千]+[章节]"""))) body
+            else "（出处待补）"
         }
         return t
     }
