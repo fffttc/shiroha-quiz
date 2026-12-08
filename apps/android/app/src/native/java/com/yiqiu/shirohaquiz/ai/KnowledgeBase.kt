@@ -412,6 +412,18 @@ object KnowledgeBase {
             } else bigramOverlapScore(query, c.optString("text"))
             scored.add(Triple(score, c.optString("text"), c))
         }
+        // 保护：向量检索若最高分过低（模型不匹配/语义不相关），自动回退 bigram 重算，
+        // 保证"改向量"只会让命中变好、不会更差。
+        val useBigramFallback = qVec != null &&
+            (scored.isEmpty() || scored.maxOf { it.first } < 0.25f)
+        if (useBigramFallback) {
+            scored.clear()
+            for (i in 0 until chunks.length()) {
+                val c = chunks.optJSONObject(i) ?: continue
+                if (subject != null && c.optString("subject") != subject) continue
+                scored.add(Triple(bigramOverlapScore(query, c.optString("text")), c.optString("text"), c))
+            }
+        }
         return scored.sortedByDescending { it.first }.take(topK).map {
             Hit(it.third.optString("subject"), it.third.optString("docTitle"), it.second, it.first,
                 it.third.optString("chapter"), it.third.optString("section"), it.third.optString("page"))

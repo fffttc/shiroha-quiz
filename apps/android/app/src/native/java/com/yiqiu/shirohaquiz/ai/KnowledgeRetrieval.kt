@@ -23,7 +23,10 @@ object KnowledgeRetrieval {
         userAnswer: List<String> = emptyList(),
         topK: Int = 8,
         subject: String? = null,
-        useVector: Boolean = false
+        // 默认改用向量（语义）检索：旧的 bigram 2字匹配容易被"药物/作用"等泛词干扰，
+        // 导致措辞对不上就检索不到（时好时坏）。向量检索按语义相似度排序，命中更稳。
+        // 若向量接口失败（换模型/网络抖动），KnowledgeBase.search 内部会自动降级回 bigram，安全。
+        useVector: Boolean = true
     ): List<String> = runCatching {
         if (KnowledgeBase.totalChunks(context) == 0) return emptyList()
         val query = buildString {
