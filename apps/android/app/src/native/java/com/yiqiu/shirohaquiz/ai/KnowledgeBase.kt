@@ -19,7 +19,8 @@ import kotlin.math.sqrt
 object KnowledgeBase {
 
     data class DocInfo(val id: String, val title: String, val addedAt: Long, val chunkCount: Int, val vectorized: Boolean = false)
-    data class Hit(val subject: String, val docTitle: String, val text: String, val score: Float)
+    data class ChunkPiece(val text: String, val chapter: String = "", val section: String = "", val page: String = "")
+    data class Hit(val subject: String, val docTitle: String, val text: String, val score: Float, val chapter: String = "", val section: String = "", val page: String = "")
     data class ImportResult(val chunks: Int, val vectorized: Boolean, val docId: String)
     data class RebuildResult(val built: Int, val remaining: Int)
 
@@ -107,6 +108,51 @@ object KnowledgeBase {
     }
 
     /**
+     * 带章/节/页定位的切块：逐行扫描 `# 第N章`/`## 第N章`/`第N章` 章标题、
+     * `## 第N节`/`第N节` 节标记、`第N页`/`**第N页` 页标记，每块携带当时所在的章/节/页。
+     * 标题行本身也计入块正文（供检索命中），不丢弃。
+     * 全文无任何标记时回退现有 600 字切块，三字段留空，不报错。
+     */
+    fun chunkWithPos(text: String): List<ChunkPiece> {
+        val clean = text.replace("\r\n", "\n").trim()
+        if (clean.isEmpty()) return emptyList()
+        if (!HAS_POS_MARKER.test(clean)) {
+            return chunk(clean).map { ChunkPiece(it, "", "", "") }
+        }
+        val out = ArrayList<ChunkPiece>()
+        val lines = clean.lines()
+        var cur = StringBuilder()
+        var curChap = ""
+        var curSec = ""
+        var curPage = ""
+        fun flush() {
+            val t = cur.toString().trim()
+            if (t.isNotEmpty()) out.add(ChunkPiece(t, curChap, curSec, curPage))
+            cur.setLength(0)
+        }
+        fun applyMarkers(line: String) {
+            val chap = CHAPTER_MARKER.find(line)?.groupValues?.getOrNull(1)
+            if (chap != null) { curChap = "第$chap章"; curSec = ""; curPage = ""; return }
+            val sec = SECTION_MARKER.find(line)?.groupValues?.getOrNull(1)
+            if (sec != null) { curSec = "第$sec节"; curPage = ""; return }
+            val page = PAGE_MARKER.find(line)?.groupValues?.getOrNull(1)
+            if (page != null) curPage = "第$page页"
+        }
+        for (line in lines) {
+            applyMarkers(line)
+            if (cur.length + line.length + 1 > CHUNK_SIZE && cur.isNotEmpty()) flush()
+            cur.append(line).append('\n')
+        }
+        flush()
+        return out.filter { it.text.isNotBlank() }
+    }
+
+    private val CHAPTER_MARKER = Regex("""第([0-9一二三四五六七八九十百千]+)章""")
+    private val SECTION_MARKER = Regex("""第([0-9一二三四五六七八九十百千]+)节""")
+    private val PAGE_MARKER = Regex("""第([0-9]+)页""")
+    private val HAS_POS_MARKER = Regex("""第([0-9一二三四五六七八九十百千]+)[章节]|第[0-9]+页""")
+
+    /**
      * 导入一篇文档：切块 → 调 embedding → 落库。
      * 返回 (块数, 文档 id)。失败抛异常，由调用方提示。
      */
@@ -119,7 +165,7 @@ object KnowledgeBase {
         apiKey: String,
         embeddingModel: String
     ): ImportResult {
-        val pieces = chunk(text)
+        val pieces = chunkWithPos(text)
         require(pieces.isNotEmpty()) { "文档内容为空，无法导入。" }
 
         val root = load(context)
@@ -130,6 +176,7 @@ object KnowledgeBase {
         val chunks = root.optJSONArray("chunks") ?: JSONArray().also { root.put("chunks", it) }
 
         val docId = "doc_" + System.currentTimeMillis()
+        val firstChunkIndex = chunks.length()
         pieces.forEachIndexed { i, piece ->
             chunks.put(
                 JSONObject()
@@ -137,7 +184,10 @@ object KnowledgeBase {
                     .put("subject", subject)
                     .put("docId", docId)
                     .put("docTitle", title)
-                    .put("text", piece)
+                    .put("text", piece.text)
+                    .put("chapter", piece.chapter)
+                    .put("section", piece.section)
+                    .put("page", piece.page)
                     .put("vec", "")
                     .put("vectorized", false)
             )
@@ -158,7 +208,7 @@ object KnowledgeBase {
             val vectors = ShirohaAiClient.embedTexts(apiBaseUrl, apiKey, embeddingModel, pieces, inputType = "passage")
             require(vectors.size == pieces.size) { "向量数量与文本块不一致。" }
             for (i in pieces.indices) {
-                val c = chunks.optJSONObject(i) ?: continue
+                val c = chunks.optJSONObject(firstChunkIndex + i) ?: continue
                 c.put("vec", encode(vectors[i]))
                 c.put("vectorized", true)
             }
@@ -333,7 +383,8 @@ object KnowledgeBase {
             scored.add(Triple(score, c.optString("text"), c))
         }
         return scored.sortedByDescending { it.first }.take(topK).map {
-            Hit(it.third.optString("subject"), it.third.optString("docTitle"), it.second, it.first)
+            Hit(it.third.optString("subject"), it.third.optString("docTitle"), it.second, it.first,
+                it.third.optString("chapter"), it.third.optString("section"), it.third.optString("page"))
         }
     }
 

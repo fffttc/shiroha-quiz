@@ -46,23 +46,31 @@ object KnowledgeRetrieval {
         val sameChapter = hits.filter { it.subject == questionCategory }
         val otherChapter = hits.filter { it.subject != questionCategory }
         val result = mutableListOf<String>()
-        // 第0条：来源说明，仅供判断相关性，不得直接当作出处引用
-        result.add("【片段来源说明】列表里的【片段N｜来源:…｜科目:…｜页码:…】仅供你判断片段相关性，**不得直接当作出处引用**。出处只能照抄片段正文中出现的「章·节 p.页码」原文；若正文没有页码/章节，写〔出处待补〕。")
+        // 片段前缀统一带章/节定位（章/节是导入时按标题写入的；旧索引无此字段则显示"无"）
+        fun prefix(index: Int, hit: KnowledgeBase.Hit): String {
+            val chap = hit.chapter.ifBlank { "无" }
+            val sec = hit.section.ifBlank { "无" }
+            val page = hit.page.ifBlank { "无" }
+            return "【片段$index｜来源:${hit.docTitle}｜科目:${hit.subject}｜章:$chap｜节:$sec｜页码:$page】"
+        }
+        // 第0条：来源说明——出处照抄片段前缀里的章/节（不强求页码）
+        result.add("【片段来源说明】列表里的【片段N｜来源:…｜科目:…｜章:…｜节:…｜页码:…】仅供判断相关性。出处优先照抄片段前缀里的「章/节」定位（格式〔第X章 第Y节〕）；页码仅当正文确实出现时才写。若章/节都为「无」，才写〔出处待补〕。")
         // 先取本章节（相关度优先），再补跨章（至少 1 条，若有候选）
         for (hit in sameChapter) {
             if (result.size >= topK + 1) break
-            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜页码:无】${hit.text.take(300)}")
+            result.add("${prefix(result.size, hit)}${hit.text.take(300)}")
         }
         var crossAdded = false
         for (hit in otherChapter) {
             if (result.size >= topK + 1) break
-            result.add("【片段${result.size}｜来源:${hit.docTitle}｜科目:${hit.subject}｜页码:无】${hit.text.take(300)}")
+            result.add("${prefix(result.size, hit)}${hit.text.take(300)}")
             crossAdded = true
         }
         // 若本章节已满 topK 且有跨章候选但尚未加入，替换掉最后一条本章节
         if (result.size == topK + 1 && sameChapter.size >= topK && otherChapter.isNotEmpty() && !crossAdded) {
             result.removeAt(topK)
-            result.add("【片段${topK}｜来源:${otherChapter.first().docTitle}｜科目:${otherChapter.first().subject}｜页码:无】${otherChapter.first().text.take(300)}")
+            val h = otherChapter.first()
+            result.add("${prefix(topK, h)}${h.text.take(300)}")
         }
         result
     }.getOrDefault(emptyList())
