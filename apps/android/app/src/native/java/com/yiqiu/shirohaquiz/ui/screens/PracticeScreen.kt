@@ -2273,6 +2273,15 @@ private fun normalizeQuickEditMultilineText(value: String): String {
 }
 
 
+/**
+ * 题型兜底：题库里的 type 是导入时写死的，若答案实际有多个（或标成多选却只有一个答案），
+ * 显示与点选行为按「有效题型」处理，避免出现「单选界面只能点一个、答案却是多选」。
+ * 只影响界面交互与判题口径，不改题库数据。
+ */
+private fun Question.effectiveIsMultiple(): Boolean =
+    type == QuestionType.MULTIPLE ||
+        (type == QuestionType.SINGLE && answer.map { it.trim() }.filter { it.isNotEmpty() }.distinct().size > 1)
+
 private fun compactTypeLabel(type: QuestionType): String = when (type) {
     QuestionType.SINGLE -> "单选"
     QuestionType.MULTIPLE -> "多选"
@@ -2284,6 +2293,7 @@ private fun compactTypeLabel(type: QuestionType): String = when (type) {
 
 private fun typeLabel(question: Question): String = when {
     question.sharedGroup?.isNotBlank() == true || (question.type == QuestionType.SINGLE && SHARED_ANSWER_RANGE_REGEX.find(question.question) != null) -> "共用备选答案"
+    question.type == QuestionType.SINGLE && question.effectiveIsMultiple() -> "多选题"
     question.type == QuestionType.SINGLE -> "单选题"
     question.type == QuestionType.MULTIPLE -> "多选题"
     question.type == QuestionType.JUDGE -> "判断题"
@@ -3636,7 +3646,9 @@ fun PracticeScreen(
                             ),
                             onClick = {
                                 if (!isSubmitted && !isReciteMode) {
-                                    val isInstantAutoSubmitQuestion = question.type == QuestionType.SINGLE || question.type == QuestionType.JUDGE
+                                    val isInstantAutoSubmitQuestion =
+                                        (question.type == QuestionType.SINGLE || question.type == QuestionType.JUDGE) &&
+                                            !question.effectiveIsMultiple()
                                     val shouldAutoSubmitInstant = !isBatchPractice &&
                                         QuizRepository.practiceAutoSubmitEnabled &&
                                         isInstantAutoSubmitQuestion
@@ -3645,7 +3657,7 @@ fun PracticeScreen(
                                         isInstantAutoSubmitQuestion
                                     QuizRepository.toggleAnswer(
                                         key = option.originalKey,
-                                        multiple = question.type == QuestionType.MULTIPLE
+                                        multiple = question.effectiveIsMultiple()
                                     )
                                     QuizRepository.savePracticeAnswer(
                                         sessionKey = currentSessionKey,
