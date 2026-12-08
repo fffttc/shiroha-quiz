@@ -1053,9 +1053,14 @@ object ShirohaAiClient {
     }
 
     /** 把不可定位的知识库出处标签统一替换为“出处待补”，其余括号内容不动。 */
-    private fun sanitizeAnalysisOutcome(text: String): String {
+    internal fun sanitizeAnalysisOutcome(text: String): String {
         var t = text
-        // 〔文件名.md·...〕
+        // 先把 〔...〕 内的 .md 后缀去掉，避免书名带 .md（如“药理学第4版-终稿.md”）被整条误杀为出处待补
+        t = t.replace(Regex("""〔[^〕]*〕""")) { m ->
+            val inner = m.value.substring(1, m.value.length - 1)
+            "〔${inner.replace(".md", "")}〕"
+        }
+        // 〔文件名.md·...〕（规范化后合法出处已无 .md，不会再命中；对真垃圾写法仍生效）
         t = t.replace(Regex("""〔[^〕]*\.md[^〕]*〕"""), "（出处待补）")
         // 〔...·药理/药剂/化学...〕：只替换"没有章/节定位"的假出处。
         // 书名本身常含"药理/化学"（如〔药理学第十版全书复习笔记·第15章 第1节〕），
