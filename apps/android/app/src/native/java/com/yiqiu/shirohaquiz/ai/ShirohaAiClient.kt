@@ -1071,6 +1071,11 @@ object ShirohaAiClient {
         }
         // （知识库…）
         t = t.replace(Regex("""（知识库[^）]*）"""), "（出处待补）")
+        // 〔...〕 若仍不含章/节定位，视为不可定位出处，替换为（出处待补）（防止 .md 规范化后漏掉，如〔某本书〕）
+        t = t.replace(Regex("""〔[^〕]*〕""")) { m ->
+            val body = m.value
+            if (body.contains(Regex("""第[0-9一二三四五六七八九十百千]+[章节]"""))) m.value else "（出处待补）"
+        }
         return t
     }
 
