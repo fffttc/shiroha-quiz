@@ -1719,11 +1719,21 @@ private var appContext: Context? = null
         val json = prefs.getString(KEY_PRACTICE_PROGRESS, null)
         if (json?.isNotBlank() == true) {
             try {
-                val root = JSONObject(json)
-                val arr = root.getJSONArray("answeredKeys")
-                for (i in 0 until arr.length()) {
-                    add(arr.getString(i))
+                val container = JSONObject(json)
+                // 新 map 格式：汇总所有 scope 的 answeredKeys
+                val scopedKeys = container.keys().asSequence().filter {
+                    it.startsWith("BANK:") || it.startsWith("GROUP:")
+                }.toList()
+                if (scopedKeys.isNotEmpty()) {
+                    scopedKeys.forEach { sk ->
+                        val arr = container.optJSONObject(sk)?.optJSONArray("answeredKeys") ?: return@forEach
+                        for (i in 0 until arr.length()) add(arr.getString(i))
+                    }
+                    return@buildSet
                 }
+                // 兼容旧单槽
+                val arr = container.getJSONArray("answeredKeys")
+                for (i in 0 until arr.length()) add(arr.getString(i))
                 return@buildSet
             } catch (e: Exception) { /* 回落 studyRecords */ }
         }
@@ -5862,13 +5872,11 @@ private var appContext: Context? = null
      */
     private fun savedPracticeProgressSummary(): Pair<Int, Int>? = runCatching {
         val context = appContext ?: return null
-        val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_PRACTICE_PROGRESS, null) ?: return null
-        if (json.isBlank()) return null
-        val root = JSONObject(json)
-        // 新记录的 scopeValue 是裸 bank id / 组名；用当前 scope 字段直接比对
+        val root = readPracticeProgressRoot(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        ) ?: return null
+        // readPracticeProgressRoot 已按 scopeKey/scopeValue 匹配当前 scope
         if (root.optString("scopeType", null) != practiceScopeType) return null
-        if (root.optString("scopeValue", null) != practiceScopeValue) return null
         // 只有新格式（带 questionsJson）才是「切回来能原样接回队列」的可靠快照
         if (root.optString("questionsJson", null).isNullOrBlank()) return null
         val count = root.optInt("questionCount", -1)
@@ -5889,10 +5897,9 @@ private var appContext: Context? = null
         // 旧快照没有，回退到新 Key 的答题即落盘记录
         val progress = savedPracticeProgressSummary() ?: return null
         val context = appContext ?: return Triple(progress.first, progress.second, 0)
-        val root = runCatching {
-            JSONObject(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_PRACTICE_PROGRESS, null).orEmpty())
-        }.getOrNull()
+        val root = readPracticeProgressRoot(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        )
         val answered = root?.optJSONObject("answeredDetails")?.length() ?: 0
         return Triple(progress.first, progress.second, answered)
     }
@@ -5924,6 +5931,27 @@ private var appContext: Context? = null
                 progressMutex.unlock()
             }
         }
+    }
+
+    /**
+     * 按 scope 读取 practice_progress_v1 中「当前 scope」的进度 root。
+     * 新格式为 map：{"BANK:xxx": {进度root}, ...}，切库互不覆盖；
+     * 旧格式为单槽：{scopeType,scopeValue,index,...}。两种都兼容。
+     */
+    private fun readPracticeProgressRoot(prefs: android.content.SharedPreferences): JSONObject? {
+        val json = prefs.getString(KEY_PRACTICE_PROGRESS, null) ?: return null
+        if (json.isBlank()) return null
+        val container = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        // 新 map 格式：键带 BANK:/GROUP: 前缀
+        val scopeKey = currentPracticeScopeKey()
+        val scoped = container.optJSONObject(scopeKey)
+        if (scoped != null) return scoped
+        // 兼容旧单槽：无 scopeKey 前缀键，且 scopeType/scopeValue 与当前一致
+        if (container.has("scopeType") && container.has("index")) {
+            if (container.optString("scopeType", null) == practiceScopeType &&
+                container.optString("scopeValue", null) == practiceScopeValue) return container
+        }
+        return null
     }
 
     /** 同步保存答题进度到 prefs KEY_PRACTICE_PROGRESS（切章节/退出前调用，保证旧键落盘，不阻塞问题）。 */
@@ -5961,7 +5989,16 @@ private var appContext: Context? = null
             // 避免"写盘用内存队列、读回用题库文件源"两套数据源指纹不符导致进度被丢弃。
             put("questionsJson", questionsToJsonArray(practiceQuestions).toString())
         }
-        prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).commit()
+        // 写成按 scope 分 map：只更新当前 scope 那份，切到别的题库不覆盖旧库进度。
+        // 兼容旧单槽：若原内容是旧格式（无 BANK:/GROUP: 键），先丢弃旧单槽再写 map。
+        val container = runCatching { JSONObject(prefs.getString(KEY_PRACTICE_PROGRESS, null).orEmpty()) }
+            .getOrDefault(JSONObject())
+        val hasScopedKeys = container.keys().asSequence().any {
+            it.startsWith("BANK:") || it.startsWith("GROUP:")
+        }
+        val map = if (hasScopedKeys) container else JSONObject()
+        map.put(scopeKey, root)
+        prefs.edit().putString(KEY_PRACTICE_PROGRESS, map.toString()).commit()
     }
 
     /** 立即同步落盘当前练习进度（index/已答/草稿/详情），供 UI 在 onStop/onPause（App 退到后台、被划掉前）调用一次。
@@ -6076,10 +6113,22 @@ private var appContext: Context? = null
     fun discardSavedPracticeSession() {
         runCatching {
             val context = appContext ?: return@runCatching
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val scopeKey = currentPracticeScopeKey()
+            // 旧 Key：删当前 scope 的快照
             val map = savedPracticeSessionsOrNull() ?: JSONObject()
-            if (map.remove(currentPracticeScopeKey()) == null) return@runCatching
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString(KEY_PRACTICE_SESSION, map.toString()).apply()
+            map.remove(scopeKey)
+            // 新 Key：也删按 scope 分 map 里当前 scope 那份，"从头开始"才真的清空
+            val progressContainer = runCatching {
+                JSONObject(prefs.getString(KEY_PRACTICE_PROGRESS, null).orEmpty())
+            }.getOrDefault(JSONObject())
+            if (progressContainer.keys().asSequence().any {
+                    it.startsWith("BANK:") || it.startsWith("GROUP:")
+                }) {
+                progressContainer.remove(scopeKey)
+                prefs.edit().putString(KEY_PRACTICE_PROGRESS, progressContainer.toString()).commit()
+            }
+            prefs.edit().putString(KEY_PRACTICE_SESSION, map.toString()).apply()
             practiceSnapshotVersion++
         }
     }
@@ -6092,10 +6141,9 @@ private var appContext: Context? = null
         // 优先读答题即进度持久化的新记录（KEY_PRACTICE_PROGRESS，含 answeredKeys + index + contentHash）
         val context = appContext ?: return false
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val progressJson = prefs.getString(KEY_PRACTICE_PROGRESS, null)
-        if (progressJson?.isNotBlank() == true) {
+        val root = readPracticeProgressRoot(prefs)
+        if (root != null) {
             try {
-                val root = JSONObject(progressJson)
                 val savedScopeType = root.optString("scopeType", null)
                 val savedScopeValue = root.optString("scopeValue", null)
                 val savedContentHash = root.optString("contentHash", null)
