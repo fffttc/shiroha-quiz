@@ -6080,6 +6080,13 @@ private var appContext: Context? = null
             .joinToString("") { "%02x".format(it) }
     }
 
+    /** 兼容 801b184 之前写盘的旧快照：直接用 JSON 顺序算 SHA-256，勿删。 */
+    private fun computePracticeContentHashLegacy(json: JSONArray): String =
+        java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(json.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+
     private fun persistPracticeSessionSnapshotInternal(sync: Boolean) {
         val startedAt = practiceStartedAt ?: return
         if (practiceQuestions.isEmpty() || practiceQuestionSessionKeys.size != practiceQuestions.size) return
@@ -6235,7 +6242,8 @@ private var appContext: Context? = null
                 val scopeMatches = savedScopeType == practiceScopeType && savedScopeValue == practiceScopeValue
                 val hashOrLegacyOk = if (savedQuestions.isNotEmpty()) {
                     savedContentHash?.isNotBlank() == true
-                        && savedContentHash == computePracticeContentHash(questionsToJsonArray(hashSourceQuestions))
+                        && (savedContentHash == computePracticeContentHash(questionsToJsonArray(hashSourceQuestions))
+                            || savedContentHash == computePracticeContentHashLegacy(hashSourceQuestions))
                 } else {
                     // 老记录：题数一致即认（questionCount 缺失时用当前池大小）
                     val savedCount = root.optInt("questionCount", -1)
