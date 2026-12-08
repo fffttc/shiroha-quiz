@@ -1627,11 +1627,13 @@ private var appContext: Context? = null
         } else {
             filteredItems.take(count)
         }
-        // 按题型稳定排序（仅随机模式启用，顺序模式保持原题号顺序，避免 B 型题被挪位导致题号与位置对不上）
+        // 按题型稳定排序：两种模式都分组（单选→判断→多选），顺序模式组内保持原序、随机模式组内随机
         val sortedSelectedItems = if (shouldRandomize) {
-            sortByTypeRank(selectedItems) { it.question }
+            // 随机模式：先打乱再按 typeRank 稳定排序（组内随机、组间有序）
+            sortByTypeRank(selectedItems.shuffled()) { it.question }
         } else {
-            selectedItems
+            // 顺序模式：直接按 typeRank 稳定排序（组内保持 JSON 数组原顺序）
+            sortByTypeRank(selectedItems) { it.question }
         }
         practiceQuestions = sortedSelectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(sortedSelectedItems)
@@ -6064,11 +6066,19 @@ private var appContext: Context? = null
             }
     }
 
-    private fun computePracticeContentHash(json: JSONArray): String =
-        java.security.MessageDigest
+    /** 计算练习内容指纹（与题目顺序无关：按 question.id 升序序列化后再 SHA-256），保证顺序变更不改变 hash，老进度可兼容。 */
+    private fun computePracticeContentHash(json: JSONArray): String {
+        // 按 question.id 排序后再序列化，消除顺序对 hash 的影响
+        val sortedJson = JSONArray()
+        val list = mutableListOf<JSONObject>()
+        for (i in 0 until json.length()) list.add(json.getJSONObject(i))
+        list.sortBy { it.optString("id", "") }
+        list.forEach { sortedJson.put(it) }
+        return java.security.MessageDigest
             .getInstance("SHA-256")
-            .digest(json.toString().toByteArray())
+            .digest(sortedJson.toString().toByteArray())
             .joinToString("") { "%02x".format(it) }
+    }
 
     private fun persistPracticeSessionSnapshotInternal(sync: Boolean) {
         val startedAt = practiceStartedAt ?: return
@@ -6101,8 +6111,9 @@ private var appContext: Context? = null
             }
         }
         // 内容指纹缓存检查：若题目集未变，直接复用缓存，避免每次都新算 SHA-256
-        // 判断依据：scopeKey + 题目数量 + 首末题id
-        val newContentKey = "${currentPracticeScopeKey()}-${practiceQuestions.size}-${practiceQuestions.firstOrNull()?.id ?: ""}-${practiceQuestions.lastOrNull()?.id ?: ""}"
+        // 判断依据：scopeKey + 题目数量 + 题目ID集合哈希（与顺序无关，配合 computePracticeContentHash 的顺序无关性）
+        val idSetHash = practiceQuestions.map { it.id }.sorted().joinToString("").let { java.security.MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { "%02x".format(it) }.substring(0, 16) }
+        val newContentKey = "${currentPracticeScopeKey()}-${practiceQuestions.size}-$idSetHash"
         val contentHash = if (cachedContentKey == newContentKey) cachedContentHash
             else {
                 val hash = computePracticeContentHash(questionsToJsonArray(practiceQuestions))
@@ -6562,10 +6573,10 @@ private var appContext: Context? = null
      */
     internal val QUESTION_TYPE_RANK: Map<QuestionType, Int> = mapOf(
         QuestionType.SINGLE to 0,
+        QuestionType.JUDGE to 15,
         QuestionType.MULTIPLE to 20,
-        QuestionType.JUDGE to 30,
         QuestionType.CLOZE to 30,
-        QuestionType.BLANK to 30,
+        QuestionType.BLANK to 35,
         QuestionType.SHORT to 40
     )
 
