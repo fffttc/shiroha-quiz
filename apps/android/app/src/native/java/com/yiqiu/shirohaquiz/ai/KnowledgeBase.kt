@@ -116,7 +116,7 @@ object KnowledgeBase {
     fun chunkWithPos(text: String): List<ChunkPiece> {
         val clean = text.replace("\r\n", "\n").trim()
         if (clean.isEmpty()) return emptyList()
-        if (!HAS_POS_MARKER.test(clean)) {
+        if (!HAS_POS_MARKER.containsMatchIn(clean)) {
             return chunk(clean).map { ChunkPiece(it, "", "", "") }
         }
         val out = ArrayList<ChunkPiece>()
@@ -132,11 +132,11 @@ object KnowledgeBase {
         }
         fun applyMarkers(line: String) {
             val chap = CHAPTER_MARKER.find(line)?.groupValues?.getOrNull(1)
-            if (chap != null) { curChap = "第$chap章"; curSec = ""; curPage = ""; return }
+            if (chap != null) { curChap = "第${chap}章"; curSec = ""; curPage = ""; return }
             val sec = SECTION_MARKER.find(line)?.groupValues?.getOrNull(1)
-            if (sec != null) { curSec = "第$sec节"; curPage = ""; return }
+            if (sec != null) { curSec = "第${sec}节"; curPage = ""; return }
             val page = PAGE_MARKER.find(line)?.groupValues?.getOrNull(1)
-            if (page != null) curPage = "第$page页"
+            if (page != null) curPage = "第${page}页"
         }
         for (line in lines) {
             applyMarkers(line)
@@ -205,7 +205,7 @@ object KnowledgeBase {
         // 尝试建向量（失败不抛异常，保持 vectorized=false）
         var vectorized = false
         runCatching {
-            val vectors = ShirohaAiClient.embedTexts(apiBaseUrl, apiKey, embeddingModel, pieces, inputType = "passage")
+            val vectors = ShirohaAiClient.embedTexts(apiBaseUrl, apiKey, embeddingModel, pieces.map { it.text }, inputType = "passage")
             require(vectors.size == pieces.size) { "向量数量与文本块不一致。" }
             for (i in pieces.indices) {
                 val c = chunks.optJSONObject(firstChunkIndex + i) ?: continue
