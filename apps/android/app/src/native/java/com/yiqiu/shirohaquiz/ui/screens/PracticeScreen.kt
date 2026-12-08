@@ -2936,20 +2936,8 @@ fun PracticeScreen(
         BackHandler(
             enabled = !showBatchSubmitConfirm && !showPracticeAnswerSheet && !showUnsubmittedCompleteConfirm
         ) {
-            // 退出不再弹框确认：默认保存当前进度+草稿+位置，直接返回上一页
-            QuizRepository.persistPracticeProgressNow(
-                scopeKey = QuizRepository.currentPracticeScopeKey(),
-                index = QuizRepository.practiceIndex,
-                answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
-                    QuizRepository.practiceAnswerResults.containsKey(it)
-                },
-                draftSelections = QuizRepository.currentDraftSelections.plus(
-                    listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
-                ),
-                answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
-                    Pair(it.value.userAnswer, it.value.correct)
-                }
-            )
+            // 退出不再弹框确认：endPracticeSession 内部同步落盘当前进度+草稿+位置后再清空内存，
+            // 不能在此发异步 persist——协程会在内存清空后执行、把进度存成从头。
             QuizRepository.endPracticeSession()
         }
 
@@ -4155,20 +4143,8 @@ fun PracticeScreen(
             QuizSessionExitIconButton(
                 contentDescription = "退出练习",
                 onClick = {
-                    // 退出不再弹框确认：默认保存当前进度+草稿+位置，直接返回上一页
-                    QuizRepository.persistPracticeProgressNow(
-                        scopeKey = QuizRepository.currentPracticeScopeKey(),
-                        index = QuizRepository.practiceIndex,
-                        answeredKeys = QuizRepository.practiceQuestionSessionKeys.filter {
-                            QuizRepository.practiceAnswerResults.containsKey(it)
-                        },
-                        draftSelections = QuizRepository.currentDraftSelections.plus(
-                            listOf(QuizRepository.currentPracticeSessionKey().orEmpty() to QuizRepository.selectedAnswer)
-                        ),
-                        answeredDetails = QuizRepository.practiceAnswerResults.mapValues {
-                            Pair(it.value.userAnswer, it.value.correct)
-                        }
-                    )
+                    // 退出不再弹框确认：endPracticeSession 内部会同步落盘当前进度+草稿+位置，
+                    // 再清空内存（不能在此发异步 persist，协程会在内存清空后读到空状态存成从头）。
                     QuizRepository.endPracticeSession()
                 }
             )

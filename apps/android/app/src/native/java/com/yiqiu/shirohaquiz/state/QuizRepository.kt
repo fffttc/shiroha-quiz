@@ -308,6 +308,8 @@ object QuizRepository {
     val studyRecords = mutableStateListOf<StudyRecord>()
     /** 答题进度后台保存的串行锁，避免并发写坏 prefs。 */
     private val progressMutex = ReentrantLock()
+    /** 保存代次：异步保存捕获提交时的代次，执行时若已被同步退出保存/重置推进则跳过，防止旧协程写回空状态。 */
+    private var progressSaveEpoch = 0
     /** 当前会话每题已选选项草稿：题目 sessionKey -> 已选选项 key 列表。草稿≠已提交，不进入 answeredKeys。 */
     private val practiceDraftSelections = mutableStateMapOf<String, List<String>>()
     /** 供 UI 回填草稿：当前会话每题已选选项草稿副本。 */
@@ -1982,6 +1984,21 @@ private var appContext: Context? = null
     }
 
     fun endPracticeSession() {
+        // 退出前必须同步落盘「答题即进度」：调用方可能刚发过异步 persistPracticeProgressNow，
+        // 那个协程执行时内存已被 reset 清空、会存成 index=0/空已答。这里在清空前同步写一次
+        // 正确的当前进度（practiceQuestions/index/answeredDetails 仍在），保证切回来能续上。
+        progressMutex.lock()
+        try {
+            progressSaveEpoch++          // 作废所有还在排队的异步保存
+            savePracticeProgressSync(
+                currentPracticeScopeKey(), practiceIndex,
+                practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) },
+                practiceDraftSelections.toMap(),
+                practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+            )
+        } finally {
+            progressMutex.unlock()
+        }
         persistPracticeSessionSnapshot(sync = true)
         finishPracticeSessionIfNeeded(advanceSequentialProgress = false)
         resetPracticeState()
@@ -5923,9 +5940,13 @@ private var appContext: Context? = null
         draftSelections: Map<String, List<String>> = emptyMap(),
         answeredDetails: Map<String, Pair<List<String>, Boolean>> = emptyMap()
     ) {
+        val epoch = progressSaveEpoch
         GlobalScope.launch(Dispatchers.IO) {
             progressMutex.lock()
             try {
+                // 若在排队期间发生了同步退出保存（endPracticeSession 递增了 epoch），
+                // 本协程读到的是已清空内存，写回会把进度冲成从头——直接跳过。
+                if (progressSaveEpoch != epoch) return@launch
                 savePracticeProgressSync(scopeKey, index, answeredKeys, draftSelections, answeredDetails)
             } finally {
                 progressMutex.unlock()
