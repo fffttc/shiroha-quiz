@@ -3944,14 +3944,23 @@ fun PracticeScreen(
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
                     ?: "暂无解析"
-                LatexTextOrFallback(
-                    text = analysisRaw,
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        lineHeight = 23.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                // 解析可能很长（尤其带 5 段 AI 补解析），限高+内部滚动，
+                // 避免底部口诀/按钮被挤出屏幕；解析在自己区域滑动，页面仍可整体滚。
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    LatexTextOrFallback(
+                        text = analysisRaw,
+                        style = TextStyle(
+                            fontSize = 14.sp,
+                            lineHeight = 23.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
-                )
+                }
                 if (canShowSingleQuestionAiAnalysis) {
                     Spacer(Modifier.height(14.dp))
                     SingleQuestionAiAnalysisPanel(
