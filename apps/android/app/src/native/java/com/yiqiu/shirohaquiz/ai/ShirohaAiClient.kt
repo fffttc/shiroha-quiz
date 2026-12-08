@@ -41,24 +41,42 @@ private fun renderSingleQuestionPrompt(
     userAnswer: List<String>,
     knowledgeSnippets: List<String>
 ): String {
-    if (!systemPrompt.contains("{题干}") && !systemPrompt.contains("{选项}") &&
-        !systemPrompt.contains("{正确答案}") && !systemPrompt.contains("{你的作答}") &&
-        !systemPrompt.contains("{知识片段}")) {
-        return systemPrompt
-    }
+    // 兼容两代模板：旧模板用单括号中文 {题干}/{知识片段}，v3 模板用双括号英文 {{question}}/{{snippets}}。
+    // 两种占位符都不存在才早退——否则 v3 模板会被原样返回，知识片段从没进提示词。
+    val hasCn = systemPrompt.contains("{题干}") || systemPrompt.contains("{选项}") ||
+        systemPrompt.contains("{正确答案}") || systemPrompt.contains("{你的作答}") ||
+        systemPrompt.contains("{知识片段}")
+    val hasEn = systemPrompt.contains("{{question}}") || systemPrompt.contains("{{snippets}}") ||
+        systemPrompt.contains("{{optionsJson}}") || systemPrompt.contains("{{answer}}")
+    if (!hasCn && !hasEn) return systemPrompt
+    val snippetsText = knowledgeSnippets.joinToString("\n\n")
     val values = mapOf(
         "题干" to question.question,
         "选项" to question.options.joinToString(separator = "\n") { "${it.key}. ${it.text}" },
         "正确答案" to question.answer.joinToString(", "),
         "你的作答" to userAnswer.joinToString(", "),
-        "知识片段" to knowledgeSnippets.joinToString("\n\n")
+        "知识片段" to snippetsText
     )
     var result = systemPrompt
     for ((key, value) in values) {
         val placeholder = "{$key}"
-        if (placeholder in result) {
-            result = result.replace(placeholder, value)
-        }
+        if (placeholder in result) result = result.replace(placeholder, value)
+    }
+    // v3 模板的双括号英文占位符
+    val optionsJson = question.options.joinToString(separator = "\n") { "${it.key}. ${it.text}" }
+    val valuesEn = mapOf(
+        "question" to question.question,
+        "optionsJson" to optionsJson,
+        "options" to optionsJson,
+        "answer" to question.answer.joinToString(", "),
+        "userAnswer" to userAnswer.joinToString(", "),
+        "snippets" to snippetsText,
+        "type" to question.type.name,
+        "chapter" to question.category.orEmpty(),
+        "questionId" to question.id
+    )
+    for ((key, value) in valuesEn) {
+        result = result.replace("{{$key}}", value)
     }
     return result
 }
