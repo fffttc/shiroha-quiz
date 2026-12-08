@@ -5922,6 +5922,10 @@ private var appContext: Context? = null
             put("questionCount", poolSize)
             put("draftSelections", draftObj)
             put("answeredDetails", detailObj)
+            put("sessionKeys", JSONArray(practiceQuestionSessionKeys))
+            // 存下当前练习队列的题目原文：恢复时用同一份数据重算 contentHash，
+            // 避免"写盘用内存队列、读回用题库文件源"两套数据源指纹不符导致进度被丢弃。
+            put("questionsJson", questionsToJsonArray(practiceQuestions).toString())
         }
         prefs.edit().putString(KEY_PRACTICE_PROGRESS, root.toString()).commit()
     }
@@ -6096,20 +6100,45 @@ private var appContext: Context? = null
                         answeredDetails[k] = Pair(ua, cor)
                     }
                 }
-                // 按 scopeType + scopeValue + contentHash 匹配「同一进度档」
+                // 恢复用题目队列：优先用写盘时一并存下的 questionsJson（同一份数据），
+                // 确保 contentHash 的写入端与读回端数据源一致；老记录无此字段时回退题库源。
                 val currentPool = activePracticePoolSources()
-                if (savedScopeType == practiceScopeType
-                    && savedScopeValue == practiceScopeValue
-                    && savedContentHash?.isNotBlank() == true
-                    && savedContentHash == computePracticeContentHash(
-                        questionsToJsonArray(currentPool.map { it.question }))) {
+                val savedQuestionsJson = root.optString("questionsJson", null)
+                val savedQuestions: List<Question> = if (!savedQuestionsJson.isNullOrBlank()) {
+                    runCatching { parseQuestionsArray(JSONArray(savedQuestionsJson)) }.getOrElse { emptyList() }
+                } else emptyList()
+                // 指纹校验：新记录有 questionsJson 就与写盘端用同一份原文严格比对；
+                // 旧记录（无 questionsJson，写盘端用的是内存队列、无法复算）降级为
+                // scope + 题数一致即接受——旧记录本就因双数据源不符被误丢，恢复优于从头。
+                val hashSourceQuestions = if (savedQuestions.isNotEmpty()) savedQuestions
+                    else currentPool.map { it.question }
+                val scopeMatches = savedScopeType == practiceScopeType && savedScopeValue == practiceScopeValue
+                val hashOrLegacyOk = if (savedQuestions.isNotEmpty()) {
+                    savedContentHash?.isNotBlank() == true
+                        && savedContentHash == computePracticeContentHash(questionsToJsonArray(hashSourceQuestions))
+                } else {
+                    // 老记录：题数一致即认（questionCount 缺失时用当前池大小）
+                    val savedCount = root.optInt("questionCount", -1)
+                    savedCount < 0 || savedCount == currentPool.size
+                }
+                if (scopeMatches && hashOrLegacyOk) {
                     // 恢复 index（夹到当前池有效范围）
-                    val poolSize = currentPool.size
+                    val poolSize = hashSourceQuestions.size
                     practiceIndex = savedIndex.coerceIn(0, (poolSize - 1).coerceAtLeast(0))
                     // 恢复题目队列与 sessionKeys（供 currentPracticeQuestion 使用）
-                    practiceQuestions = currentPool.map { it.question }.toMutableList()
-                    practiceQuestionSessionKeys = practiceQuestions.indices.map {
-                        practiceHistoryKey(currentPool[it].bankId, currentPool[it].question.id)
+                    // 用存下来的题目顺序原样接回，保证 index 指向当初那道题。
+                    practiceQuestions = hashSourceQuestions.toMutableList()
+                    practiceQuestionSessionKeys = if (savedQuestions.isNotEmpty()) {
+                        val savedKeys = buildList<String> {
+                            val arr = root.optJSONArray("sessionKeys") ?: JSONArray()
+                            for (i in 0 until arr.length()) add(arr.getString(i))
+                        }
+                        if (savedKeys.size == practiceQuestions.size) savedKeys
+                        else practiceQuestions.indices.map { "UNKNOWN#${practiceQuestions[it].id}" }
+                    } else {
+                        practiceQuestions.indices.map {
+                            practiceHistoryKey(currentPool[it].bankId, currentPool[it].question.id)
+                        }
                     }
                     // 恢复已答集合与答题详情：answeredDetails 优先，缺栏时按 answeredKeys 只标「做过」
                     practiceSessionResults.clear()
@@ -6117,7 +6146,12 @@ private var appContext: Context? = null
                     if (answeredDetails.isNotEmpty()) {
                         for ((key, pair) in answeredDetails) {
                             practiceSessionResults[key] = pair.second
-                            val questionObj = currentPool.find { practiceHistoryKey(it.bankId, it.question.id) == key }?.question ?: continue
+                            // 从已恢复的队列按 sessionKey 对位找题；savedQuestions 路径下
+                            // currentPool 的顺序/来源可能与存下来的队列不同，不能再用它找。
+                            val idx = practiceQuestionSessionKeys.indexOf(key)
+                            val questionObj = if (idx in practiceQuestions.indices) practiceQuestions[idx]
+                                else currentPool.find { practiceHistoryKey(it.bankId, it.question.id) == key }?.question
+                                ?: continue
                             practiceAnswerResults[key] = StudyQuestionResult(
                                 question = questionObj,
                                 userAnswer = pair.first,
