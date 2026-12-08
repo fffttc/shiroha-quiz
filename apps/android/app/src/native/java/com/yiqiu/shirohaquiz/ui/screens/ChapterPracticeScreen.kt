@@ -114,14 +114,11 @@ fun ChapterPracticeScreen(
     fun startBank(bank: QuizBank?) {
         if (bank == null) return
         notice = null
-        // 只要点击了「继续」按钮，就默认恢复上次会话（ resumeLast = true ）
-        // 若后续需要改为「用户显式勾选」可再接 checkbox 或点击标记逻辑
         beginChapterPractice(
             context = context,
             bank = bank,
             onStarted = onStarted,
-            onBlocked = { message -> notice = message },
-            resumeLast = true
+            onBlocked = { message -> notice = message }
         )
     }
 
@@ -487,17 +484,12 @@ fun ChapterPracticeEntryCard(
     }
 }
 
-/**
- * 点一行 = 选中该章，不直接开练。开始练习由顶部操作栏的按钮触发。
- * @param resumeLast 为 true 时仅在用户明确选择「继续上次」且题量未变时才恢复旧会话；
- *                   为 false 时始终按所选范围新开练习，避免用户在选「全部 33 题」后误进上次 19 题的旧会话。
- */
+/** 点一行 = 选中该章，不直接开练。开始练习由顶部操作栏的按钮触发。 */
 private fun beginChapterPractice(
     context: Context,
     bank: QuizBank,
     onStarted: () -> Unit,
-    onBlocked: (String) -> Unit,
-    resumeLast: Boolean = false
+    onBlocked: (String) -> Unit
 ) {
     if (QuizRepository.banks.none { it.id == bank.id }) {
         onBlocked("「${bank.name}」暂时不可用，请返回题库管理刷新后再试。")
@@ -505,12 +497,14 @@ private fun beginChapterPractice(
     }
     // setActiveBank 同时写入当前题库与练习范围（BANK scope），一次到位。
     QuizRepository.setActiveBank(context, bank.id)
-    // 仅在用户明确选择「继续上次」且题量与上次一致时才恢复旧会话。
-    // 若题量改变（例如从 19 题改为 33 题），始终按新题量开新会话，避免用户看到旧进度。
+    // 切到别的题库再切回来要自动续上旧局（停在第5题还回第5题），不再重新洗牌从头开始。
+    // 判定：本 scope 有可恢复进度（旧快照 practice_session_snapshots 或新记录 practice_progress_v1）
+    // 且题量与当前题库一致，就恢复；题量变了（如 19→33）才按新题量开新局，避免看到对不上的旧进度。
+    // 不再以点的是「继续」还是「开始练习」区分——两者切回同一题库都应续旧局。
     val pool = QuizRepository.activePracticePoolQuestions()
     val questionCount = pool.size
-    val canResume = resumeLast && QuizRepository.hasSavedPracticeSession() &&
-        QuizRepository.savedPracticeSessionSummary()?.second == questionCount
+    val savedCount = QuizRepository.savedPracticeSessionSummary()?.second
+    val canResume = QuizRepository.hasSavedPracticeSession() && savedCount == questionCount
     if (canResume && QuizRepository.resumeSavedPracticeSession()) {
         onStarted()
         return

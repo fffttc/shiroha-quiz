@@ -5854,13 +5854,47 @@ private var appContext: Context? = null
         )
     }.getOrNull()
 
-    fun hasSavedPracticeSession(): Boolean = savedPracticeSessionForCurrentScope() != null
+    /**
+     * 读取「答题即落盘」的新记录 practice_progress_v1，且与当前 scope 匹配时返回摘要。
+     * 返回 Pair(当前题号1起, 题目总数)。旧记录无 questionsJson / scope 不符时返回 null。
+     * 这是让「切到别的题库再切回来自动续旧局」的关键：判定层必须认得新 Key，
+     * 否则界面只看旧 Key practice_session_snapshots，会误判「没有可恢复进度」而重新开局。
+     */
+    private fun savedPracticeProgressSummary(): Pair<Int, Int>? = runCatching {
+        val context = appContext ?: return null
+        val json = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_PRACTICE_PROGRESS, null) ?: return null
+        if (json.isBlank()) return null
+        val root = JSONObject(json)
+        // 新记录的 scopeValue 是裸 bank id / 组名；用当前 scope 字段直接比对
+        if (root.optString("scopeType", null) != practiceScopeType) return null
+        if (root.optString("scopeValue", null) != practiceScopeValue) return null
+        // 只有新格式（带 questionsJson）才是「切回来能原样接回队列」的可靠快照
+        if (root.optString("questionsJson", null).isNullOrBlank()) return null
+        val count = root.optInt("questionCount", -1)
+        if (count <= 0) return null
+        (root.optInt("index", 0) + 1) to count
+    }.getOrNull()
+
+    fun hasSavedPracticeSession(): Boolean =
+        savedPracticeSessionForCurrentScope() != null || savedPracticeProgressSummary() != null
 
     /** 界面用：当前停在第几题 / 共几题 / 已答几题。 */
     fun savedPracticeSessionSummary(): Triple<Int, Int, Int>? {
-        val snapshot = savedPracticeSessionForCurrentScope() ?: return null
-        val answered = maxOf(snapshot.answers.size, snapshot.drafts.size)
-        return Triple(snapshot.index + 1, snapshot.sessionKeys.size, answered)
+        val snapshot = savedPracticeSessionForCurrentScope()
+        if (snapshot != null) {
+            val answered = maxOf(snapshot.answers.size, snapshot.drafts.size)
+            return Triple(snapshot.index + 1, snapshot.sessionKeys.size, answered)
+        }
+        // 旧快照没有，回退到新 Key 的答题即落盘记录
+        val progress = savedPracticeProgressSummary() ?: return null
+        val context = appContext ?: return Triple(progress.first, progress.second, 0)
+        val root = runCatching {
+            JSONObject(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_PRACTICE_PROGRESS, null).orEmpty())
+        }.getOrNull()
+        val answered = root?.optJSONObject("answeredDetails")?.length() ?: 0
+        return Triple(progress.first, progress.second, answered)
     }
 
     private fun writeSavedPracticeSession(scopeKey: String, snapshot: PracticeSessionSnapshot?, sync: Boolean) {
