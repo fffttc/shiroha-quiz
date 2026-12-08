@@ -1079,12 +1079,14 @@ private var appContext: Context? = null
         if (banks.none { it.id == bankId }) return
         // 切章节/切库前先把当前练习进度落盘，避免返回时从头开始
         persistPracticeSessionSnapshot(sync = true)
-        // 用当前（旧）currentPracticeScopeKey() 把 index+answeredKeys+contentHash+draftSelections+answeredDetails 落盘到 KEY_PRACTICE_PROGRESS，
-        // 以免 scope 变更后 old scope 快照对新键找不到
-        val oldScopeKey = currentPracticeScopeKey()
-        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        // 只有仍在练习中才用当前内存写旧 scope；若已退出（内存被 reset 清空），
+        // 绝不能写——否则会把旧题库已存好的进度覆盖成 index=0/questionsJson=[]。
+        if (practiceStartedAt != null && practiceQuestions.isNotEmpty()) {
+            val oldScopeKey = currentPracticeScopeKey()
+            val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+            val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+            savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        }
         activeBankId = bankId
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
@@ -1099,12 +1101,14 @@ private var appContext: Context? = null
         appContext = context.applicationContext
         val cleanGroupName = normalizeBankGroupName(groupName)
         if (banks.none { normalizeBankGroupName(it.groupName) == cleanGroupName }) return false
-        // 切章节/切范围前先把当前练习进度落盘
+        // 切章节/切范围前先把当前练习进度落盘；已退出则不写，避免空内存覆盖旧进度
         persistPracticeSessionSnapshot(sync = true)
-        val oldScopeKey = currentPracticeScopeKey()
-        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        if (practiceStartedAt != null && practiceQuestions.isNotEmpty()) {
+            val oldScopeKey = currentPracticeScopeKey()
+            val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+            val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+            savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        }
         practiceScopeType = PRACTICE_SCOPE_GROUP
         practiceScopeValue = cleanGroupName
         // Keep an already-started practice unchanged; this scope is used next time.
@@ -1115,12 +1119,14 @@ private var appContext: Context? = null
     fun setPracticeBankScope(context: Context, bankId: String): Boolean {
         appContext = context.applicationContext
         if (banks.none { it.id == bankId }) return false
-        // 切章节/切范围前先把当前练习进度落盘
+        // 切章节/切范围前先把当前练习进度落盘；已退出则不写，避免空内存覆盖旧进度
         persistPracticeSessionSnapshot(sync = true)
-        val oldScopeKey = currentPracticeScopeKey()
-        val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
-        val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
-        savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        if (practiceStartedAt != null && practiceQuestions.isNotEmpty()) {
+            val oldScopeKey = currentPracticeScopeKey()
+            val answeredKeys = practiceQuestionSessionKeys.filter { practiceAnswerResults.containsKey(it) }
+            val answeredDetails = practiceAnswerResults.mapValues { Pair(it.value.userAnswer, it.value.correct) }
+            savePracticeProgressSync(oldScopeKey, practiceIndex, answeredKeys, practiceDraftSelections.toMap(), answeredDetails)
+        }
         practiceScopeType = PRACTICE_SCOPE_BANK
         practiceScopeValue = bankId
         // Keep an already-started practice unchanged; this scope is used next time.
