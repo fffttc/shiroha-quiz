@@ -6243,7 +6243,7 @@ private var appContext: Context? = null
                 val hashOrLegacyOk = if (savedQuestions.isNotEmpty()) {
                     savedContentHash?.isNotBlank() == true
                         && (savedContentHash == computePracticeContentHash(questionsToJsonArray(hashSourceQuestions))
-                            || savedContentHash == computePracticeContentHashLegacy(hashSourceQuestions))
+                            || savedContentHash == computePracticeContentHashLegacy(questionsToJsonArray(hashSourceQuestions)))
                 } else {
                     // 老记录：题数一致即认（questionCount 缺失时用当前池大小）
                     val savedCount = root.optInt("questionCount", -1)
