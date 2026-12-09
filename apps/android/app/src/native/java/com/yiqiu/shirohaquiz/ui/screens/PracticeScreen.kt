@@ -3338,6 +3338,7 @@ fun PracticeScreen(
                                 error = null,
                                 saveNotice = null
                             )
+                        }
                         AiKeepAlive.stop(context)
                     }
                 }.onFailure { error ->
@@ -3346,6 +3347,7 @@ fun PracticeScreen(
                                 loadingAction = null,
                                 error = "AI补解析失败：${error.message ?: "请检查接口配置或网络。"}"
                             )
+                        }
                         AiKeepAlive.stop(context)
                     }
                 }
@@ -3422,6 +3424,7 @@ fun PracticeScreen(
                                     error = null,
                                     saveNotice = null
                                 )
+                        }
                         AiKeepAlive.stop(context)
                     }
                 }.onFailure { error ->
