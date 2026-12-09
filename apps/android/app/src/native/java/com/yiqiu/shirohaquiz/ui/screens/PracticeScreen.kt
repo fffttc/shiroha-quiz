@@ -3428,13 +3428,11 @@ fun PracticeScreen(
                         AiKeepAlive.stop(context)
                     }
                 }.onFailure { error ->
-                            updateSingleQuestionAiSession { state ->
-                                state.copy(
-                                    loadingAction = null,
-                                    error = "追问失败：${error.message ?: "请检查接口配置或网络。"}"
-                                )
-                            }
-                        }
+                    updateSingleQuestionAiSession { state ->
+                        state.copy(
+                            loadingAction = null,
+                            error = "追问失败：${error.message ?: "请检查接口配置或网络。"}"
+                        )
                     }
                 }
             }

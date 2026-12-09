@@ -1,7 +1,7 @@
 package com.yiqiu.shirohaquiz
 
 import android.Manifest
-import android.content.ContextCompat
+import androidx.core.content.ContextCompat
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
