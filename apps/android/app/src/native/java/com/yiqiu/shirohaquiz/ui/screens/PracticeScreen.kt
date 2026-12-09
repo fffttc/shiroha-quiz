@@ -3318,24 +3318,30 @@ fun PracticeScreen(
                     state.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null)
                 }
                 autoNextScope.launch {
-                    val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
-                    val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
-                    val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
-                    val knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
-                        context, aiQuestion, aiUserAnswer,
-                        subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
-                    )
-                    AiAnalysisRunner.requestSingle(
-                        context = context,
-                        questionId = aiQuestion.id,
-                        question = aiQuestion,
-                        userAnswer = aiUserAnswer,
-                        knowledgeSnippets = knowledgeSnippets,
-                        apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                        apiKey = QuizRepository.aiApiKey,
-                        modelName = QuizRepository.aiModelName,
-                        timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                    )
+                    try {
+                        val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
+                        val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
+                        val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
+                        val knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
+                            context, aiQuestion, aiUserAnswer,
+                            subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
+                        )
+                        AiAnalysisRunner.requestSingle(
+                            context = context,
+                            questionId = aiQuestion.id,
+                            question = aiQuestion,
+                            userAnswer = aiUserAnswer,
+                            knowledgeSnippets = knowledgeSnippets,
+                            apiBaseUrl = QuizRepository.aiApiBaseUrl,
+                            apiKey = QuizRepository.aiApiKey,
+                            modelName = QuizRepository.aiModelName,
+                            timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                        )
+                    } finally {
+                        updateSingleQuestionAiSessionByKey(capturedKey) { state ->
+                            state.copy(loadingAction = null)
+                        }
+                    }
                 }
             } else {
                 updateSingleQuestionAiSession { state ->

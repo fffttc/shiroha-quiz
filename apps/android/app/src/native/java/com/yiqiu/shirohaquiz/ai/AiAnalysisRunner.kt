@@ -75,14 +75,7 @@ object AiAnalysisRunner {
                     timeoutSeconds = timeoutSeconds
                 )
 
-                // 落库：写 question.analysis（练习页读的就是 analysis，PracticeScreen.kt:3943）
-                val saved = QuizRepository.updateCurrentPracticeQuestionAnalysis(analysis.analysis)
-
-                if (saved) {
-                    _state.value = AiAnalysisState.Success(questionId, analysis)
-                } else {
-                    _state.value = AiAnalysisState.Failed(questionId, "保存失败：未找到源题库")
-                }
+                _state.value = AiAnalysisState.Success(questionId, analysis)
             } catch (e: Exception) {
                 _state.value = AiAnalysisState.Failed(questionId, e.message ?: "未知错误")
             } finally {
