@@ -3291,6 +3291,10 @@ fun PracticeScreen(
             val currentState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
             singleQuestionAiSessions[currentSessionKey] = transform(currentState)
         }
+        val updateSingleQuestionAiSessionByKey = { key: String, transform: (SingleQuestionAiSessionState) -> SingleQuestionAiSessionState ->
+            val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
+            singleQuestionAiSessions[key] = transform(currentState)
+        }
         // 订阅 AiAnalysisRunner 状态
         LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
             val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
@@ -3303,13 +3307,14 @@ fun PracticeScreen(
             }
         }}
         val runSingleQuestionAiAnalysis: () -> Unit = {
-            val currentAiState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
+            val capturedKey = currentSessionKey
+            val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
             if (!QuizRepository.isAiConfigured()) {
-                updateSingleQuestionAiSession { state ->
+                updateSingleQuestionAiSessionByKey(capturedKey) { state ->
                     state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
                 }
             } else if (currentAiState.loadingAction == null) {
-                updateSingleQuestionAiSession { state ->
+                updateSingleQuestionAiSessionByKey(capturedKey) { state ->
                     state.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null)
                 }
                 autoNextScope.launch {
@@ -3427,7 +3432,7 @@ fun PracticeScreen(
             val analysisForStorage = practiceAnalysisForStorage(analysisDraft, displayOptions).trim()
             if (analysisDraft.isBlank()) {
                 updateSingleQuestionAiSession { state -> state.copy(error = "没有可保存的 AI 解析。") }
-            } else if (QuizRepository.updateCurrentPracticeQuestionAnalysis(analysisForStorage)) {
+            } else if (QuizRepository.updateCurrentPracticeQuestionAnalysis(analysisForStorage, expectedQuestionId = question?.id)) {
                 updateSingleQuestionAiSession { state ->
                     state.copy(
                         error = null,

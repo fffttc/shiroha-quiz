@@ -1917,10 +1917,14 @@ private var appContext: Context? = null
         return true
     }
 
-    fun updateCurrentPracticeQuestionAnalysis(analysis: String): Boolean {
+    fun updateCurrentPracticeQuestionAnalysis(analysis: String, expectedQuestionId: String? = null): Boolean {
         val normalizedAnalysis = normalizeJsonMultilineText(analysis).trim()
         if (normalizedAnalysis.isBlank()) return false
         val current = currentPracticeQuestion() ?: return false
+        if (expectedQuestionId != null && current.id != expectedQuestionId) {
+            android.util.Log.w("QuizRepository", "updateCurrentPracticeQuestionAnalysis rejected: expected=$expectedQuestionId actual=${current.id}")
+            return false
+        }
         val targetBank = bankForPracticeQuestion(current) ?: return false
         ensureBankLoaded(targetBank.id)
         val bankIndex = banks.indexOfFirst { it.id == targetBank.id }
