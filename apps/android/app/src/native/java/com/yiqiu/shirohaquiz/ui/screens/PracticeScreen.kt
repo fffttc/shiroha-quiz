@@ -2333,16 +2333,9 @@ fun PracticeScreen(
             QuizRepository.resumeSavedPracticeSession()
         }
     }
-    // 订阅 AiAnalysisRunner 状态
-    LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { state ->
-        val key = QuizRepository.currentPracticeSessionKey().orEmpty()
-        if (key.isBlank()) return@collect
-        when (state) {
-            is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }
-            is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = state.analysis, analysis = state.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }
-            is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = state.error) }
-            is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") }
-        }
+    LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
+        val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
+        when (s) { is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }; is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }; is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = s.error) }; is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") } }
     }}
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
@@ -3316,17 +3309,19 @@ fun PracticeScreen(
                     context, aiQuestion, aiUserAnswer,
                     subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
                 )
-                AiAnalysisRunner.requestSingle(
-                    context = context,
-                    questionId = aiQuestion.id,
-                    question = aiQuestion,
-                    userAnswer = aiUserAnswer,
-                    knowledgeSnippets = knowledgeSnippets,
-                    apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                    apiKey = QuizRepository.aiApiKey,
-                    modelName = QuizRepository.aiModelName,
-                    timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                )
+                autoNextScope.launch {
+                    AiAnalysisRunner.requestSingle(
+                        context = context,
+                        questionId = aiQuestion.id,
+                        question = aiQuestion,
+                        userAnswer = aiUserAnswer,
+                        knowledgeSnippets = knowledgeSnippets,
+                        apiBaseUrl = QuizRepository.aiApiBaseUrl,
+                        apiKey = QuizRepository.aiApiKey,
+                        modelName = QuizRepository.aiModelName,
+                        timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                    )
+                }
             }
         }
         val sendSingleQuestionAiFollowUp: () -> Unit = {
