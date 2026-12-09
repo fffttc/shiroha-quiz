@@ -75,7 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import com.yiqiu.shirohaquiz.service.AiKeepAlive
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,7 +158,7 @@ fun ImportScreen(
     onOcrImportDraftConsumed: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val importScope = AiKeepAlive.scope
+    val importScope = rememberCoroutineScope()
     var rawText by remember { mutableStateOf("") }
     var answerText by remember { mutableStateOf("") }
     var importedImages by remember { mutableStateOf<List<QuestionImportAssetExtractor.ExtractedImportImage>>(emptyList()) }
@@ -384,7 +384,6 @@ fun ImportScreen(
             message = "正在发送第 ${(completedBatches + 1).coerceAtMost(totalBatches)} 批。"
         )
 
-        AiKeepAlive.start(context)
         importScope.launch {
             var currentQuestions = editableQuestions
             var currentWarnings = importResult?.warnings.orEmpty()
@@ -546,7 +545,6 @@ fun ImportScreen(
             }
             isStatusWarn = finalStatus == AiImportBatchStatus.FAILED ||
                 (mode == AiImportTaskMode.REVIEW && generated > 0)
-            AiKeepAlive.stop(context)
             isImportBusy = false
             busyText = ""
             aiStopRequested = false

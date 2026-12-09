@@ -24,7 +24,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import com.yiqiu.shirohaquiz.service.AiKeepAlive
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaColors
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaDimens
 import com.yiqiu.shirohaquiz.ui.theme.ShirohaMotion
@@ -2334,7 +2333,7 @@ fun PracticeScreen(
     }
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
-    val autoNextScope = AiKeepAlive.scope
+    val autoNextScope = rememberCoroutineScope()
     var draftSaveJob by remember { mutableStateOf<Job?>(null) }
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
         mutableStateMapOf<String, SingleQuestionAiSessionState>()
@@ -3305,7 +3304,6 @@ fun PracticeScreen(
                     )
                 }
                 autoNextScope.launch {
-                    val keepAliveStarted = AiKeepAlive.start(context)
                     val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                     val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
                     val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
@@ -3339,16 +3337,13 @@ fun PracticeScreen(
                                 saveNotice = null
                             )
                         }
-                        AiKeepAlive.stop(context)
-                    }
-                }.onFailure { error ->
+                    }.onFailure { error ->
                         updateSingleQuestionAiSession { state ->
                             state.copy(
                                 loadingAction = null,
                                 error = "AI补解析失败：${error.message ?: "请检查接口配置或网络。"}"
                             )
                         }
-                        AiKeepAlive.stop(context)
                     }
                 }
             }
@@ -3379,7 +3374,6 @@ fun PracticeScreen(
                         )
                     }
                     autoNextScope.launch {
-                        val keepAliveStarted = AiKeepAlive.start(context)
                         val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                         val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
                         val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
@@ -3424,15 +3418,15 @@ fun PracticeScreen(
                                     error = null,
                                     saveNotice = null
                                 )
+                            }
+                        }.onFailure { error ->
+                            updateSingleQuestionAiSession { state ->
+                                state.copy(
+                                    loadingAction = null,
+                                    error = "追问失败：${error.message ?: "请检查接口配置或网络。"}"
+                                )
+                            }
                         }
-                        AiKeepAlive.stop(context)
-                    }
-                }.onFailure { error ->
-                    updateSingleQuestionAiSession { state ->
-                        state.copy(
-                            loadingAction = null,
-                            error = "追问失败：${error.message ?: "请检查接口配置或网络。"}"
-                        )
                     }
                 }
             }
