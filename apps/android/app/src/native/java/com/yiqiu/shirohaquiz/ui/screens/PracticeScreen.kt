@@ -3295,6 +3295,11 @@ fun PracticeScreen(
             val currentState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
             singleQuestionAiSessions[currentSessionKey] = transform(currentState)
         }
+        // 订阅 AiAnalysisRunner 状态
+        LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
+            val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
+            when (s) { is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }; is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }; is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = s.error) }; is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") } }
+        }}
         val runSingleQuestionAiAnalysis: () -> Unit = {
             val currentAiState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
             if (!QuizRepository.isAiConfigured()) {
@@ -3302,14 +3307,14 @@ fun PracticeScreen(
                     state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
                 }
             } else if (currentAiState.loadingAction == null) {
-                val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
-                val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
-                val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
-                val knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
-                    context, aiQuestion, aiUserAnswer,
-                    subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
-                )
                 autoNextScope.launch {
+                    val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
+                    val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
+                    val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
+                    val knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
+                        context, aiQuestion, aiUserAnswer,
+                        subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
+                    )
                     AiAnalysisRunner.requestSingle(
                         context = context,
                         questionId = aiQuestion.id,
