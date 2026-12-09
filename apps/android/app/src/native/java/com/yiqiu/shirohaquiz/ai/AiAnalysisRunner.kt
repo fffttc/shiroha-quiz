@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
  * 所有公开方法需显式传入 Context，不持有 appContext。
  */
 sealed interface AiAnalysisState {
-    data class Idle() : AiAnalysisState
+    object Idle : AiAnalysisState
     data class Running(val questionId: String) : AiAnalysisState
     data class Success(val questionId: String, val analysis: AiSingleQuestionAnalysis) : AiAnalysisState
     data class Failed(val questionId: String, val error: String) : AiAnalysisState
@@ -27,7 +27,7 @@ object AiAnalysisRunner {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle())
+    private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
     val state: StateFlow<AiAnalysisState> = _state
 
     private var currentJob: Job? = null
