@@ -39,6 +39,13 @@ class ShirohaAiClientSanitizeTest {
         )
     }
 
+    @Test fun regularLearningKnowledgeIsKept() {
+        assertEquals(
+            "〔常规学科知识〕",
+            ShirohaAiClient.sanitizeAnalysisOutcome("〔常规学科知识〕")
+        )
+    }
+
     @Test fun fakeLabelBecomesPending() {
         assertEquals(
             "（出处待补）（出处待补）",
