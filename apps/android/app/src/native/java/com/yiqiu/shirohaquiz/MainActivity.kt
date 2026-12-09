@@ -1,9 +1,14 @@
 package com.yiqiu.shirohaquiz
 
+import android.Manifest
+import android.content.ContextCompat
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedVisibility
@@ -71,6 +76,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         QuizRepository.init(applicationContext)
         DocumentRecognitionManager.init(applicationContext)
+
+        // 通知权限申请（Android 13+）：未授予时静默降级，补解析仍能跑，切后台可能中断
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
         com.yiqiu.shirohaquiz.sync.webdav.WebDavAutoBackup.schedule(applicationContext)
         // 打开 App 就静默拉一次（5 秒防抖），这样别的设备刚答的题和进度能立刻接上。
         runCatching { com.yiqiu.shirohaquiz.sync.sync.SyncScheduler.syncSoon(applicationContext, progressOnly = true) }
