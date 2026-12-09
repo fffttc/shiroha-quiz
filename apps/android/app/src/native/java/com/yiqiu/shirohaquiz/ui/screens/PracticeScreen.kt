@@ -3941,8 +3941,7 @@ fun PracticeScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(4.dp))
-                val draftText = singleQuestionAiSessions[currentSessionKey]?.analysis?.analysis
-                val analysisRaw = (draftText ?: question.analysis).takeIf { it.isNotBlank() }
+                val analysisRaw = question.analysis.takeIf { it.isNotBlank() }
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
                     ?: "暂无解析"
