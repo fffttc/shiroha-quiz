@@ -3309,6 +3309,9 @@ fun PracticeScreen(
                     state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
                 }
             } else if (currentAiState.loadingAction == null) {
+                updateSingleQuestionAiSession { state ->
+                    state.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null)
+                }
                 autoNextScope.launch {
                     val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                     val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
@@ -3328,6 +3331,10 @@ fun PracticeScreen(
                         modelName = QuizRepository.aiModelName,
                         timeoutSeconds = QuizRepository.aiTimeoutSeconds
                     )
+                }
+            } else {
+                updateSingleQuestionAiSession { state ->
+                    state.copy(error = "正在生成中，请稍候")
                 }
             }
         }
