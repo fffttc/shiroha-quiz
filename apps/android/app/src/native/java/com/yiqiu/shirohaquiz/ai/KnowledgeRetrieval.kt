@@ -3,8 +3,6 @@ package com.yiqiu.shirohaquiz.ai
 import android.content.Context
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * 知识库检索入口：把「题干 + 选项 + 我的作答」当查询，取回最相关的若干资料片段，
@@ -29,8 +27,7 @@ object KnowledgeRetrieval {
         // 导致措辞对不上就检索不到（时好时坏）。向量检索按语义相似度排序，命中更稳。
         // 若向量接口失败（换模型/网络抖动），KnowledgeBase.search 内部会自动降级回 bigram，安全。
         useVector: Boolean = true
-    ): List<String> = withContext(Dispatchers.IO) {
-        runCatching {
+    ): List<String> = runCatching {
         if (KnowledgeBase.totalChunks(context) == 0) return emptyList()
         val query = buildString {
             append(question.question).append('\n')
@@ -80,5 +77,4 @@ object KnowledgeRetrieval {
         }
         result
     }.getOrDefault(emptyList())
-}
 }
