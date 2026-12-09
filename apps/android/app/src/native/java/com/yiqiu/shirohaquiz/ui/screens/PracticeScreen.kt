@@ -99,6 +99,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yiqiu.shirohaquiz.R
+import com.yiqiu.shirohaquiz.ai.AiAnalysisRunner
+import com.yiqiu.shirohaquiz.ai.AiAnalysisState
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionConversationMessage
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis
 import com.yiqiu.shirohaquiz.ai.KnowledgeBase
@@ -2331,6 +2333,17 @@ fun PracticeScreen(
             QuizRepository.resumeSavedPracticeSession()
         }
     }
+    // 订阅 AiAnalysisRunner 状态
+    LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { state ->
+        val key = QuizRepository.currentPracticeSessionKey().orEmpty()
+        if (key.isBlank()) return@collect
+        when (state) {
+            is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }
+            is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = state.analysis, analysis = state.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }
+            is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = state.error) }
+            is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") }
+        }
+    }}
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
     val autoNextScope = rememberCoroutineScope()
@@ -3296,56 +3309,24 @@ fun PracticeScreen(
                     state.copy(error = "请先在 我的 → AI 设置 中填写 API 地址、API Key 和模型名称。")
                 }
             } else if (currentAiState.loadingAction == null) {
-                updateSingleQuestionAiSession { state ->
-                    state.copy(
-                        loadingAction = SingleQuestionAiLoadingAction.ANALYZE,
-                        error = null,
-                        saveNotice = null
-                    )
-                }
-                autoNextScope.launch {
-                    val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
-                    val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
-                    val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
-                    val result = runCatching {
-                        withContext(Dispatchers.IO) {
-                            ShirohaAiClient.analyzeSingleQuestion(
-                                context = context,
-                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                apiKey = QuizRepository.aiApiKey,
-                                modelName = QuizRepository.aiModelName,
-                                question = aiQuestion,
-                                userAnswer = aiUserAnswer,
-                                knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
-                                    context, aiQuestion, aiUserAnswer,
-                                    subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
-                                ),
-                                timeoutSeconds = QuizRepository.aiTimeoutSeconds
-                            )
-                        }
-                    }
-                    result.onSuccess { analysis ->
-                        updateSingleQuestionAiSession { state ->
-                            state.copy(
-                                initialAnalysis = analysis,
-                                analysis = analysis,
-                                messages = emptyList(),
-                                followUpExpanded = false,
-                                followUpText = "",
-                                loadingAction = null,
-                                error = null,
-                                saveNotice = null
-                            )
-                        }
-                    }.onFailure { error ->
-                        updateSingleQuestionAiSession { state ->
-                            state.copy(
-                                loadingAction = null,
-                                error = "AI补解析失败：${error.message ?: "请检查接口配置或网络。"}"
-                            )
-                        }
-                    }
-                }
+                val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
+                val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
+                val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
+                val knowledgeSnippets = com.yiqiu.shirohaquiz.ai.KnowledgeRetrieval.snippets(
+                    context, aiQuestion, aiUserAnswer,
+                    subject = runCatching { QuizRepository.activeBank()?.groupName }.getOrNull()
+                )
+                AiAnalysisRunner.requestSingle(
+                    context = context,
+                    questionId = aiQuestion.id,
+                    question = aiQuestion,
+                    userAnswer = aiUserAnswer,
+                    knowledgeSnippets = knowledgeSnippets,
+                    apiBaseUrl = QuizRepository.aiApiBaseUrl,
+                    apiKey = QuizRepository.aiApiKey,
+                    modelName = QuizRepository.aiModelName,
+                    timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                )
             }
         }
         val sendSingleQuestionAiFollowUp: () -> Unit = {
