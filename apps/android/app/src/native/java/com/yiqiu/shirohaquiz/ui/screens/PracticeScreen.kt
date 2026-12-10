@@ -60,6 +60,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -1873,7 +1874,8 @@ private fun SingleQuestionAiAnalysisPanel(
             null -> Unit
         }
         session.error?.takeIf { it.isNotBlank() }?.let { message ->
-            NoticeCard(message, warning = true)
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(14.dp))
+            ActionPillButton(icon = Icons.Rounded.Refresh, text = "重试", primary = false, enabled = !isLoading, modifier = Modifier.weight(1f).height(46.dp), fillWidthContent = true, onClick = onAnalyze)
         }
         session.saveNotice?.takeIf { it.isNotBlank() }?.let { message ->
             NoticeCard(message, warning = false)

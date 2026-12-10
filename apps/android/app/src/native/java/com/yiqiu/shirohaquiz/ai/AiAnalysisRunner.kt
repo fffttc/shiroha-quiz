@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ai
 
 import android.content.Context
+import android.util.Log
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import kotlinx.coroutines.CancellationException
@@ -101,6 +102,7 @@ object AiAnalysisRunner {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w("AiAnalysisRunner", "failed: ${e.message}")
                 _state.value = AiAnalysisState.Failed(questionId, e.message ?: "未知错误")
             } finally {
                 if (currentQuestionId == questionId) {
