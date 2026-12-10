@@ -564,6 +564,40 @@ object ShirohaAiClient {
         ).trim()
     }
 
+    /**
+     * 解析标注：把解析文本中 3–8 处关键词/术语用 ** 包裹，其余一字不改。
+     * 失败直接返回原文，不抛异常。
+     */
+    fun annotateKeyTerms(
+        context: Context,
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        analysisText: String,
+        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+    ): String {
+        validateConfig(apiBaseUrl, apiKey, modelName)
+        val system = """
+        你是解析标注助手，只做一件事：把用户给出的解析文本中 3–8 处最该记住的「关键词/术语/数字/结论词/易混对比词」用 ** 包裹，其余文字一字不改。
+        硬性要求：
+        1. 只标 3–8 处，宁少勿多；不要整句加粗，不要连续加粗多处。
+        2. 禁止在〔…〕括号内、$…$ 公式内、① ② ③ 等序号上加标记。
+        3. 不增删任何文字、不改标点、不换行、不解释、不加前言后语。
+        4. 只输出处理后的全文。
+        """.trimIndent()
+        return runCatching {
+            requestChatCompletion(
+                apiBaseUrl = apiBaseUrl,
+                apiKey = apiKey,
+                modelName = modelName,
+                systemPrompt = system,
+                userPayload = analysisText,
+                timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+                maxTokens = 800
+            ).trim()
+        }.getOrDefault(analysisText)
+    }
+
     private fun requestChatCompletion(
         apiBaseUrl: String,
         apiKey: String,
