@@ -104,7 +104,6 @@ import com.yiqiu.shirohaquiz.ai.AiAnalysisRunner
 import com.yiqiu.shirohaquiz.ai.AiAnalysisState
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionConversationMessage
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis
-import com.yiqiu.shirohaquiz.ai.AiDraftStore
 import com.yiqiu.shirohaquiz.ai.KnowledgeBase
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
@@ -1946,13 +1945,7 @@ private fun SingleQuestionAiConversationCard(messages: List<SingleQuestionAiChat
                         color = if (message.isUser) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardWhite78
                     ) {
                         Text(
-                            text = LatexDisplayFormatter.formatAnnotated(
-                                formatAnalysisForDisplay(message.content),
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                                MaterialTheme.colorScheme.error,
-                                MaterialTheme.colorScheme.secondary
-                            ),
+                            text = LatexDisplayFormatter.format(formatAnalysisForDisplay(message.content)),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurface
@@ -2027,7 +2020,7 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                     MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
                     MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
                     MaterialTheme.colorScheme.secondary     // ++…++ 书本外
-                ),
+                ).text,
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -3310,60 +3303,21 @@ fun PracticeScreen(
             val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
             singleQuestionAiSessions[key] = transform(currentState)
         }
-        // 启动时若内存无草稿，从侧车存储回填
-        LaunchedEffect(currentSessionKey) {
-            if (singleQuestionAiSession.analysis == null) {
-                val draft = AiDraftStore.load(context, currentSessionKey)
-                draft?.let { text ->
-                    updateSingleQuestionAiSession { state ->
-                        val analysis = state.analysis ?: com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis(
-                            questionId = question?.id.orEmpty(),
-                            suggestedAnswer = "",
-                            matchesLocalAnswer = null,
-                            analysis = text,
-                            confidence = "MEDIUM",
-                            needsReview = false,
-                            warning = ""
-                        )
-                        state.copy(analysis = analysis)
-                    }
-                }
+        // 订阅 AiAnalysisRunner 状态
+        LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
+            val currentQId = question?.id ?: return@collect
+            if (s is AiAnalysisState.Success && s.questionId != currentQId) return@collect
+            if (s is AiAnalysisState.Failed && s.questionId != currentQId) return@collect
+            if (s is AiAnalysisState.Cancelled && s.questionId != currentQId) return@collect
+            val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
+            when (s) {
+                is AiAnalysisState.Idle -> Unit
+                is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }
+                is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }
+                is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = s.error) }
+                is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") }
             }
-        }
-        // 订阅 AiAnalysisRunner 状态，按 questionId 反查 sessionKey 写入，修复换题后结果被丢弃
-        LaunchedEffect(Unit) {
-            AiAnalysisRunner.state.collect { s ->
-                val qid = when (s) {
-                    is AiAnalysisState.Success -> s.questionId
-                    is AiAnalysisState.Running -> s.questionId
-                    is AiAnalysisState.Failed -> s.questionId
-                    is AiAnalysisState.Cancelled -> s.questionId
-                    else -> null
-                } ?: return@collect
-                val key = QuizRepository.practiceQuestionSessionKeys
-                    .firstOrNull { it.split("#").getOrNull(1) == qid }
-                    ?: return@collect
-                when (s) {
-                    is AiAnalysisState.Success -> {
-                        updateSingleQuestionAiSessionByKey(key) {
-                            it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
-                        }
-                        // 保存草稿到侧车存储
-                        AiDraftStore.save(context, key, s.analysis.analysis)
-                    }
-                    is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(loadingAction = null, error = s.error)
-                    }
-                    is AiAnalysisState.Running -> updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null)
-                    }
-                    is AiAnalysisState.Cancelled -> updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(loadingAction = null, error = "已取消")
-                    }
-                    else -> Unit
-                }
-            }
-        }
+        }}
         val runSingleQuestionAiAnalysis: () -> Unit = {
             val capturedKey = currentSessionKey
             val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
@@ -3497,8 +3451,6 @@ fun PracticeScreen(
             if (analysisDraft.isBlank()) {
                 updateSingleQuestionAiSession { state -> state.copy(error = "没有可保存的 AI 解析。") }
             } else if (QuizRepository.updateCurrentPracticeQuestionAnalysis(analysisForStorage, expectedQuestionId = question?.id)) {
-                // 保存成功后清除侧车草稿
-                AiDraftStore.clear(context, currentSessionKey)
                 updateSingleQuestionAiSession { state ->
                     state.copy(
                         error = null,
@@ -3636,14 +3588,8 @@ fun PracticeScreen(
             } else {
                 "第 ${if (question.type == QuestionType.JUDGE) "判断" else ""}${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
             }
-            Text(
-                text = LatexDisplayFormatter.formatAnnotated(
-                    questionRawText,
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.tertiary,
-                    MaterialTheme.colorScheme.error,
-                    MaterialTheme.colorScheme.secondary
-                ),
+            LatexTextOrFallback(
+                text = questionRawText,
                 modifier = (if (QuizRepository.screenReaderAssistEnabled) {
                     Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
@@ -3657,7 +3603,8 @@ fun PracticeScreen(
                     lineHeight = QuizRepository.questionLineHeightSp().sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
-                )
+                ),
+                heightPx = QuizRepository.questionFontSizeSp()
             )
             if (question.images.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -3990,20 +3937,14 @@ fun PracticeScreen(
                     question.type == QuestionType.SHORT -> "参考答案"
                     else -> "正确答案"
                 }
-                Text(
-                    text = LatexDisplayFormatter.formatAnnotated(
-                        "${answerLabel}：\n$answerText",
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.tertiary,
-                        MaterialTheme.colorScheme.error,
-                        MaterialTheme.colorScheme.secondary
-                    ),
-                    style = TextStyle(
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                LatexTextOrFallback(
+                text = "${answerLabel}：\n$answerText",
+                style = TextStyle(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
+            )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "解析",
@@ -4024,14 +3965,8 @@ fun PracticeScreen(
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Text(
-                        text = LatexDisplayFormatter.formatAnnotated(
-                            analysisRaw,
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary,
-                            MaterialTheme.colorScheme.error,
-                            MaterialTheme.colorScheme.secondary
-                        ),
+                    LatexTextOrFallback(
+                        text = analysisRaw,
                         style = TextStyle(
                             fontSize = 14.sp,
                             lineHeight = 23.sp,
