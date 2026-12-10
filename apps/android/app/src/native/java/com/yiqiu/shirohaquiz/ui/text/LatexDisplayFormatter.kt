@@ -539,7 +539,7 @@ object LatexDisplayFormatter {
         outColor: Color        // ++…++ 书本外
     ): AnnotatedString {
         if (!latexRenderingEnabled) return AnnotatedString(text)
-        return applyHighlights(text,
+        return applyHighlights(formatInternal(text),
             termColor = termColor,
             mechColor = mechColor,
             mixColor = mixColor,
