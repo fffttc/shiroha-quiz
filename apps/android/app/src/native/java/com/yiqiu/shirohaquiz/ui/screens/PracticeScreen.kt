@@ -3299,6 +3299,10 @@ fun PracticeScreen(
         }
         // 订阅 AiAnalysisRunner 状态
         LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
+            val currentQId = question?.id ?: return@collect
+            if (s is AiAnalysisState.Success && s.questionId != currentQId) return@collect
+            if (s is AiAnalysisState.Failed && s.questionId != currentQId) return@collect
+            if (s is AiAnalysisState.Cancelled && s.questionId != currentQId) return@collect
             val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
             when (s) {
                 is AiAnalysisState.Idle -> Unit
