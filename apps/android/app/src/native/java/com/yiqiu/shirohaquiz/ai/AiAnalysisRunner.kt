@@ -90,7 +90,7 @@ object AiAnalysisRunner {
 
         // 入队：队列满则标记失败，不静默
         if (!queue.trySend(questionId)) {
-            _states.update { it + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试")) }
+            _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试"))
             return
         }
 
@@ -108,7 +108,7 @@ object AiAnalysisRunner {
         )
 
         // 置 Running 状态
-        _states.update { it + (questionId to AiAnalysisState.Running(questionId)) }
+        _states.value = _states.value + (questionId to AiAnalysisState.Running(questionId))
 
         // 创建占位 Job（实际处理由 worker 完成，这里仅记录用于取消）
         jobs[questionId] = scope.launch {
@@ -238,8 +238,8 @@ object AiAnalysisRunner {
                         analysisText = analysis.analysis,
                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                     )
-                }.getOrDefault(analysis.analysis)
-            }.getOrDefault(analysis.analysis)
+                }.getOrElse { analysis.analysis }
+            }.getOrElse { analysis.analysis }
         }
 
         // 标注成功（有任一标记且内容变化）→ 返回标注后的 analysis
@@ -265,20 +265,20 @@ object AiAnalysisRunner {
         modelName: String,
         timeoutSeconds: Int
     ) {
-        _states.update { it + (questionId to AiAnalysisState.Running(questionId)) }
+        _states.value = _states.value + (questionId to AiAnalysisState.Running(questionId))
 
         val analysis = analyze(context, questionId, question, userAnswer, knowledgeSnippets,
             apiBaseUrl, apiKey, modelName, timeoutSeconds)
 
         if (analysis == null) {
-            _states.update { it + (questionId to AiAnalysisState.Failed(questionId, "生成超时（已重试 1 次），请重试")) }
+            _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "生成超时（已重试 1 次），请重试"))
             requestParams.remove(questionId)
             jobs.remove(questionId)
             return
         }
 
         // 先把原始解析推给 UI，保证首屏秒出
-        _states.update { it + (questionId to AiAnalysisState.Success(questionId, analysis)) }
+        _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis))
 
         // 异步标注重点词（每次生成都必须尝试，按 questionId 独立）
         scope.launch {
@@ -296,7 +296,7 @@ object AiAnalysisRunner {
                 if (annotated != analysis.analysis &&
                     (annotated.contains("**") || annotated.contains("__") ||
                      annotated.contains("~~") || annotated.contains("++"))) {
-                    _states.update { it + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated))) }
+                    _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated)))
                 } else {
                     Log.w("AiAnalysisRunner", "annotate failed: no valid markers or content unchanged")
                 }
@@ -314,6 +314,6 @@ object AiAnalysisRunner {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
         requestParams.clear()
-        _states.update { emptyMap() }
+        _states.value = emptyMap()
     }
 }
