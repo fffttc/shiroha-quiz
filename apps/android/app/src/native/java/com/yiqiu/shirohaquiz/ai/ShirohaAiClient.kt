@@ -640,7 +640,7 @@ object ShirohaAiClient {
             .build()
 
         if (!enableStream) {
-            return executeNonStream(client, request, finishReasonOut)
+            return executeNonStream(client, request, finishReasonOut, timeoutSeconds)
         }
 
         return executeStream(client, request, timeoutSeconds, finishReasonOut)
@@ -649,7 +649,8 @@ object ShirohaAiClient {
     private fun executeNonStream(
         client: okhttp3.OkHttpClient,
         request: okhttp3.Request,
-        finishReasonOut: MutableList<String?>?
+        finishReasonOut: MutableList<String?>?,
+        timeoutSeconds: Int
     ): String {
         return try {
             val (code, responseText) = client.newCall(request).execute().use {
@@ -681,7 +682,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("AI 生成超时（>480s），可能是网络慢或提示词过长。", error)
+            throw IllegalStateException("AI 生成超时（>${timeoutSeconds}s），可能是网络慢或提示词过长。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {

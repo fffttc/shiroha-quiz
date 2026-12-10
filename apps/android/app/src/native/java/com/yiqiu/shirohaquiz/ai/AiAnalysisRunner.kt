@@ -30,8 +30,8 @@ object AiAnalysisRunner {
 
     /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
     private const val ANNOTATE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
-    /** 标注超时：40 秒，避免拖住 */
-    private const val ANNOTATE_TIMEOUT_SECONDS = 40
+    /** 标注超时：90 秒，给足余量避免网络抖动误判 */
+    private const val ANNOTATE_TIMEOUT_SECONDS = 90
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -97,41 +97,44 @@ object AiAnalysisRunner {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 
-                    // 异步标注重点词（用 lightning-30b 快模型），不阻塞主流程
+                    // 异步标注重点词（用 lightning-30b 快模型），完全隔离：任何异常彻底吞掉，绝不碰 _state
                     scope.launch {
-                        val annotated = runCatching {
+                        runCatching {
                             // 先用快模型
-                            ShirohaAiClient.annotateKeyTerms(
-                                context = context.applicationContext,
-                                apiBaseUrl = apiBaseUrl,
-                                apiKey = apiKey,
-                                modelName = ANNOTATE_MODEL,
-                                analysisText = analysis.analysis,
-                                timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
-                            )
-                        }.getOrElse { e ->
-                            // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
-                            Log.w("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
-                            runCatching {
+                            val annotated = runCatching {
                                 ShirohaAiClient.annotateKeyTerms(
                                     context = context.applicationContext,
                                     apiBaseUrl = apiBaseUrl,
                                     apiKey = apiKey,
-                                    modelName = modelName,
+                                    modelName = ANNOTATE_MODEL,
                                     analysisText = analysis.analysis,
                                     timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                 )
-                            }.getOrDefault(analysis.analysis)
-                        }
+                            }.getOrElse { e ->
+                                // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
+                                Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                                runCatching {
+                                    ShirohaAiClient.annotateKeyTerms(
+                                        context = context.applicationContext,
+                                        apiBaseUrl = apiBaseUrl,
+                                        apiKey = apiKey,
+                                        modelName = modelName,
+                                        analysisText = analysis.analysis,
+                                        timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                    )
+                                }.getOrDefault(analysis.analysis)
+                            }
 
-                        // 标注成功（有 ** 标记）且内容变化 → 更新草稿，保持其它字段不变
-                        if (annotated != analysis.analysis && annotated.contains("**")) {
-                            _state.value = AiAnalysisState.Success(
-                                questionId,
-                                analysis.copy(analysis = annotated)
-                            )
+                            // 仅当标注成功（有 ** 标记）且内容变化 → 更新草稿，保持其它字段不变
+                            if (annotated != analysis.analysis && annotated.contains("**")) {
+                                _state.value = AiAnalysisState.Success(
+                                    questionId,
+                                    analysis.copy(analysis = annotated)
+                                )
+                            }
+                            // 失败/无变化/无标记：静默忽略，保留原文
                         }
-                        // 失败/无变化/无标记：静默忽略，保留原文
+                        // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
                     }
                 }
             } catch (e: CancellationException) {
