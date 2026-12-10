@@ -20,7 +20,7 @@ class LatexDisplayFormatterBoldTest {
     @Test
     fun formulaStripsDollarsAndBoldAfter() {
         assertEquals("E=mc² 与 速率",
-            LatexDisplayFormatter.formatAnnotated("$E=mc^2$ 与 **速率**").text)
+            LatexDisplayFormatter.formatAnnotated("\$E=mc^2\$ 与 **速率**").text)
     }
 
     @Test
