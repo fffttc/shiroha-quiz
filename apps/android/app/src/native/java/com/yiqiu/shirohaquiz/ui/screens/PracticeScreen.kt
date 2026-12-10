@@ -4025,8 +4025,14 @@ fun PracticeScreen(
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    LatexTextOrFallback(
-                        text = analysisRaw,
+                    Text(
+                        text = LatexDisplayFormatter.formatAnnotated(
+                            analysisRaw,
+                            MaterialTheme.colorScheme.primary,      // **…** 术语/药名
+                            MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
+                            MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
+                            MaterialTheme.colorScheme.secondary     // ++…++ 书本外
+                        ),
                         style = TextStyle(
                             fontSize = 14.sp,
                             lineHeight = 23.sp,
