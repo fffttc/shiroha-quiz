@@ -123,44 +123,49 @@ object AiAnalysisRunner {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 
-                    // 异步标注重点词（用 lightning-30b 快模型），完全隔离：任何异常彻底吞掉，绝不碰 _state
-                    scope.launch {
-                        runCatching {
-                            // 先用快模型
-                            val annotated = runCatching {
-                                ShirohaAiClient.annotateKeyTerms(
-                                    context = context.applicationContext,
-                                    apiBaseUrl = apiBaseUrl,
-                                    apiKey = apiKey,
-                                    modelName = ANNOTATE_MODEL,
-                                    analysisText = analysis.analysis,
-                                    timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
-                                )
-                            }.getOrElse { e ->
-                                // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
-                                Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
-                                runCatching {
+                    // 每题都走这个判断：文本已含四类标记任一（**/__/~~/++）→ 跳过独立标注（省时间）；
+                    // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
+                    val text = analysis.analysis
+                    val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
+                    if (!hasMarkers) {
+                        scope.launch {
+                            runCatching {
+                                // 先用快模型
+                                val annotated = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = modelName,
+                                        modelName = ANNOTATE_MODEL,
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
-                                }.getOrDefault(analysis.analysis)
-                            }
+                                }.getOrElse { e ->
+                                    // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
+                                    Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                                    runCatching {
+                                        ShirohaAiClient.annotateKeyTerms(
+                                            context = context.applicationContext,
+                                            apiBaseUrl = apiBaseUrl,
+                                            apiKey = apiKey,
+                                            modelName = modelName,
+                                            analysisText = analysis.analysis,
+                                            timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                        )
+                                    }.getOrDefault(analysis.analysis)
+                                }
 
-                            // 仅当标注成功（有 **/__/~~/++ 任一标记）且内容变化 → 更新草稿，保持其它字段不变
-                            if (annotated != analysis.analysis && (annotated.contains("**") || annotated.contains("__") || annotated.contains("~~") || annotated.contains("++"))) {
-                                _state.value = AiAnalysisState.Success(
-                                    questionId,
-                                    analysis.copy(analysis = annotated)
-                                )
+                                // 仅当标注成功（有 **/__/~~/++ 任一标记）且内容变化 → 更新草稿，保持其它字段不变
+                                if (annotated != analysis.analysis && (annotated.contains("**") || annotated.contains("__") || annotated.contains("~~") || annotated.contains("++"))) {
+                                    _state.value = AiAnalysisState.Success(
+                                        questionId,
+                                        analysis.copy(analysis = annotated)
+                                    )
+                                }
+                                // 失败/无变化/无标记：静默忽略，保留原文
                             }
-                            // 失败/无变化/无标记：静默忽略，保留原文
+                            // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
                         }
-                        // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
                     }
                 }
             } catch (e: CancellationException) {
