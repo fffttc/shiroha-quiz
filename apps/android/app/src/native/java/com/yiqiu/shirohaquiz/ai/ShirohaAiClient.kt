@@ -715,7 +715,7 @@ object ShirohaAiClient {
 
                 val contentType = response.header("Content-Type") ?: ""
                 if (!contentType.startsWith("text/event-stream")) {
-                    return executeFallback(client, request, "响应非 SSE: $contentType", finishReasonOut)
+                    return executeFallback(client, request, "响应非 SSE: $contentType", finishReasonOut, timeoutSeconds)
                 }
 
                 val body = response.body ?: throw IllegalStateException("响应体为空")
@@ -797,14 +797,14 @@ object ShirohaAiClient {
             if (error.message?.contains("流式异常") == true || error.message?.contains("触发降级") == true) {
                 if (!fallbackTriggered) {
                     fallbackTriggered = true
-                    return executeFallback(client, request, error.message ?: "流式异常", finishReasonOut)
+                    return executeFallback(client, request, error.message ?: "流式异常", finishReasonOut, timeoutSeconds)
                 }
             }
             throw error
         } catch (error: SocketTimeoutException) {
-            return executeFallback(client, request, "流式超时: ${error.message}", finishReasonOut)
+            return executeFallback(client, request, "流式超时: ${error.message}", finishReasonOut, timeoutSeconds)
         } catch (error: IOException) {
-            return executeFallback(client, request, "流式 IO 错误: ${error.message}", finishReasonOut)
+            return executeFallback(client, request, "流式 IO 错误: ${error.message}", finishReasonOut, timeoutSeconds)
         }
     }
 
@@ -812,7 +812,8 @@ object ShirohaAiClient {
         client: okhttp3.OkHttpClient,
         originalRequest: okhttp3.Request,
         reason: String,
-        finishReasonOut: MutableList<String?>?
+        finishReasonOut: MutableList<String?>?,
+        timeoutSeconds: Int
     ): String {
         val originalBody = originalRequest.body?.let { body ->
             val buffer = okio.Buffer()
@@ -827,7 +828,7 @@ object ShirohaAiClient {
             .post(jsonBody.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
 
-        return executeNonStream(client, fallbackRequest, finishReasonOut)
+        return executeNonStream(client, fallbackRequest, finishReasonOut, timeoutSeconds)
     }
 
     private fun validateConfig(apiBaseUrl: String, apiKey: String, modelName: String) {
