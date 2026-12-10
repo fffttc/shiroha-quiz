@@ -104,6 +104,7 @@ import com.yiqiu.shirohaquiz.ai.AiAnalysisRunner
 import com.yiqiu.shirohaquiz.ai.AiAnalysisState
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionConversationMessage
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis
+import com.yiqiu.shirohaquiz.ai.AiDraftStore
 import com.yiqiu.shirohaquiz.ai.KnowledgeBase
 import com.yiqiu.shirohaquiz.ai.ShirohaAiClient
 import com.yiqiu.shirohaquiz.importer.model.ClozeSupport
@@ -3299,6 +3300,26 @@ fun PracticeScreen(
             if (isBatchPractice) QuizRepository.isAllPracticeBatchGroupsSubmitted() else QuizRepository.practiceAnsweredCount() >= practiceQuestions.size
         val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (isReciteMode || effectiveResult != null)
         val singleQuestionAiSession = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
+        // 启动时若内存无草稿，从侧车存储回填
+        LaunchedEffect(currentSessionKey) {
+            if (singleQuestionAiSession.analysis == null) {
+                val draft = AiDraftStore.load(context, currentSessionKey)
+                draft?.let { text ->
+                    updateSingleQuestionAiSession { state ->
+                        val analysis = state.analysis ?: com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis(
+                            questionId = question?.id.orEmpty(),
+                            suggestedAnswer = "",
+                            matchesLocalAnswer = null,
+                            analysis = text,
+                            confidence = "MEDIUM",
+                            needsReview = false,
+                            warning = ""
+                        )
+                        state.copy(analysis = analysis)
+                    }
+                }
+            }
+        }
         var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
         var showSingleQuestionAiSaveConfirm by remember(currentSessionKey) { mutableStateOf(false) }
         val updateSingleQuestionAiSession: ((SingleQuestionAiSessionState) -> SingleQuestionAiSessionState) -> Unit = { transform ->
@@ -3323,8 +3344,12 @@ fun PracticeScreen(
                     .firstOrNull { it.split("#").getOrNull(1) == qid }
                     ?: return@collect
                 when (s) {
-                    is AiAnalysisState.Success -> updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                    is AiAnalysisState.Success -> {
+                        updateSingleQuestionAiSessionByKey(key) {
+                            it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                        }
+                        // 保存草稿到侧车存储
+                        AiDraftStore.save(context, key, s.analysis.analysis)
                     }
                     is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
                         it.copy(loadingAction = null, error = s.error)
@@ -3472,6 +3497,8 @@ fun PracticeScreen(
             if (analysisDraft.isBlank()) {
                 updateSingleQuestionAiSession { state -> state.copy(error = "没有可保存的 AI 解析。") }
             } else if (QuizRepository.updateCurrentPracticeQuestionAnalysis(analysisForStorage, expectedQuestionId = question?.id)) {
+                // 保存成功后清除侧车草稿
+                AiDraftStore.clear(context, currentSessionKey)
                 updateSingleQuestionAiSession { state ->
                     state.copy(
                         error = null,
