@@ -13,6 +13,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -41,6 +43,9 @@ object AiAnalysisRunner {
     private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
     val state: StateFlow<AiAnalysisState> = _state
 
+    /** 互斥锁：补解析请求依次排队，不取消前一个任务 */
+    private val runMutex = Mutex()
+
     private var currentJob: Job? = null
     private var currentQuestionId: String? = null
 
@@ -67,21 +72,11 @@ object AiAnalysisRunner {
         modelName: String = QuizRepository.aiModelName,
         timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
     ) {
-        if (currentJob?.isActive == true && currentQuestionId == questionId) {
-            // 上一次请求未收尾（挂起/取消但 state 未改），先取消旧任务并恢复 Idle，再开新请求；
-            // 不再静默 return，避免 state 永远停在 Running 导致 UI 一直「生成中」。
-            currentJob?.cancel()
-            currentJob = null
-            currentQuestionId = null
-            _state.value = AiAnalysisState.Idle
-        }
-
-        currentJob?.cancel()
-        currentQuestionId = questionId
-        _state.value = AiAnalysisState.Running(questionId)
-
         currentJob = scope.launch {
-            try {
+            runMutex.withLock {
+                currentQuestionId = questionId
+                _state.value = AiAnalysisState.Running(questionId)
+                try {
                 // 网络失败自动重试 1 次（仅 IOException/SocketTimeoutException）
                 val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
                     runCatching {
@@ -178,6 +173,7 @@ object AiAnalysisRunner {
                     currentJob = null
                     currentQuestionId = null
                 }
+            }
             }
         }
     }
