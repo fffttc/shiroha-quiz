@@ -3975,8 +3975,14 @@ fun PracticeScreen(
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    LatexTextOrFallback(
-                        text = analysisRaw,
+                    Text(
+                        text = LatexDisplayFormatter.formatAnnotated(
+                            analysisRaw,
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.tertiary,
+                            MaterialTheme.colorScheme.error,
+                            MaterialTheme.colorScheme.secondary
+                        ),
                         style = TextStyle(
                             fontSize = 14.sp,
                             lineHeight = 23.sp,
