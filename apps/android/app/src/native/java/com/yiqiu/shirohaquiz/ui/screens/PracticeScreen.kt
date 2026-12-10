@@ -3300,16 +3300,6 @@ fun PracticeScreen(
             if (isBatchPractice) QuizRepository.isAllPracticeBatchGroupsSubmitted() else QuizRepository.practiceAnsweredCount() >= practiceQuestions.size
         val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (isReciteMode || effectiveResult != null)
         val singleQuestionAiSession = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
-        var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
-        var showSingleQuestionAiSaveConfirm by remember(currentSessionKey) { mutableStateOf(false) }
-        val updateSingleQuestionAiSession: ((SingleQuestionAiSessionState) -> SingleQuestionAiSessionState) -> Unit = { transform ->
-            val currentState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
-            singleQuestionAiSessions[currentSessionKey] = transform(currentState)
-        }
-        val updateSingleQuestionAiSessionByKey = { key: String, transform: (SingleQuestionAiSessionState) -> SingleQuestionAiSessionState ->
-            val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
-            singleQuestionAiSessions[key] = transform(currentState)
-        }
         // 启动时若内存无草稿，从侧车存储回填
         LaunchedEffect(currentSessionKey) {
             if (singleQuestionAiSession.analysis == null) {
@@ -3329,6 +3319,16 @@ fun PracticeScreen(
                     }
                 }
             }
+        }
+        var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
+        var showSingleQuestionAiSaveConfirm by remember(currentSessionKey) { mutableStateOf(false) }
+        val updateSingleQuestionAiSession: ((SingleQuestionAiSessionState) -> SingleQuestionAiSessionState) -> Unit = { transform ->
+            val currentState = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
+            singleQuestionAiSessions[currentSessionKey] = transform(currentState)
+        }
+        val updateSingleQuestionAiSessionByKey = { key: String, transform: (SingleQuestionAiSessionState) -> SingleQuestionAiSessionState ->
+            val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
+            singleQuestionAiSessions[key] = transform(currentState)
         }
         // 订阅 AiAnalysisRunner 状态，按 questionId 反查 sessionKey 写入，修复换题后结果被丢弃
         LaunchedEffect(Unit) {
