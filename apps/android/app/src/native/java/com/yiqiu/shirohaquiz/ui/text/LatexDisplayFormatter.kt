@@ -1,5 +1,12 @@
 package com.yiqiu.shirohaquiz.ui.text
 
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.withStyle
+
 /**
  * UI-only LaTeX text formatter.
  *
@@ -518,5 +525,46 @@ object LatexDisplayFormatter {
         if (first < 0) return ""
         val last = rows.indexOfLast { it.isNotBlank() }
         return rows.subList(first, last + 1).joinToString("\n")
+    }
+
+    /** 渲染为 AnnotatedString：LaTeX 格式化后，仅对〔…〕与 $…$ 外的 **x** 加粗主色。 */
+    fun formatAnnotated(text: String): AnnotatedString {
+        if (!latexRenderingEnabled) return AnnotatedString(text)
+        return applyBoldHighlights(formatInternal(text))
+    }
+
+    private fun applyBoldHighlights(text: String): AnnotatedString {
+        if (!text.contains("**")) return AnnotatedString(text)
+        val protected = mutableListOf<IntRange>()
+        var i = 0
+        while (true) {
+            val s = text.indexOf('〔', i)
+            if (s < 0) break
+            val e = text.indexOf('〕', s + 1)
+            if (e < 0) break
+            protected.add(IntRange(s, e))
+            i = e + 1
+        }
+        i = 0
+        while (true) {
+            val s = text.indexOf('$', i)
+            if (s < 0) break
+            val e = text.indexOf('$', s + 1)
+            if (e < 0) break
+            protected.add(IntRange(s, e))
+            i = e + 1
+        }
+        return buildAnnotatedString {
+            var cursor = 0
+            Regex("""\*\*([^\n]+?)\*\*""").findAll(text).forEach { m ->
+                if (protected.any { it.contains(m.range.first) }) return@forEach
+                if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
+                withStyle(SpanStyle(color = Color(0xFF6200EE), fontWeight = FontWeight.Bold)) {
+                    append(m.groupValues[1])
+                }
+                cursor = m.range.last
+            }
+            if (cursor < text.length) append(text.substring(cursor))
+        }
     }
 }
