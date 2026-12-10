@@ -2020,7 +2020,7 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                     MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
                     MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
                     MaterialTheme.colorScheme.secondary     // ++…++ 书本外
-                ).text,
+                ),
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -3303,21 +3303,36 @@ fun PracticeScreen(
             val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
             singleQuestionAiSessions[key] = transform(currentState)
         }
-        // 订阅 AiAnalysisRunner 状态
-        LaunchedEffect(Unit) { AiAnalysisRunner.state.collect { s ->
-            val currentQId = question?.id ?: return@collect
-            if (s is AiAnalysisState.Success && s.questionId != currentQId) return@collect
-            if (s is AiAnalysisState.Failed && s.questionId != currentQId) return@collect
-            if (s is AiAnalysisState.Cancelled && s.questionId != currentQId) return@collect
-            val k = QuizRepository.currentPracticeSessionKey().orEmpty(); if (k.isBlank()) return@collect
-            when (s) {
-                is AiAnalysisState.Idle -> Unit
-                is AiAnalysisState.Running -> updateSingleQuestionAiSession { it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null) }
-                is AiAnalysisState.Success -> updateSingleQuestionAiSession { it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null) }
-                is AiAnalysisState.Failed -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = s.error) }
-                is AiAnalysisState.Cancelled -> updateSingleQuestionAiSession { it.copy(loadingAction = null, error = "已取消") }
+        // 订阅 AiAnalysisRunner 状态，按 questionId 反查 sessionKey 写入，修复换题后结果被丢弃
+        LaunchedEffect(Unit) {
+            AiAnalysisRunner.state.collect { s ->
+                val qid = when (s) {
+                    is AiAnalysisState.Success -> s.questionId
+                    is AiAnalysisState.Running -> s.questionId
+                    is AiAnalysisState.Failed -> s.questionId
+                    is AiAnalysisState.Cancelled -> s.questionId
+                    else -> null
+                } ?: return@collect
+                val key = QuizRepository.practiceQuestionSessionKeys
+                    .firstOrNull { it.split("#").getOrNull(1) == qid }
+                    ?: return@collect
+                when (s) {
+                    is AiAnalysisState.Success -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                    }
+                    is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = null, error = s.error)
+                    }
+                    is AiAnalysisState.Running -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null)
+                    }
+                    is AiAnalysisState.Cancelled -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = null, error = "已取消")
+                    }
+                    else -> Unit
+                }
             }
-        }}
+        }
         val runSingleQuestionAiAnalysis: () -> Unit = {
             val capturedKey = currentSessionKey
             val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
