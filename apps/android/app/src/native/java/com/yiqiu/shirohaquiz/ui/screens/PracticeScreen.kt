@@ -103,6 +103,7 @@ import androidx.compose.ui.unit.sp
 import com.yiqiu.shirohaquiz.R
 import com.yiqiu.shirohaquiz.ai.AiAnalysisRunner
 import com.yiqiu.shirohaquiz.ai.AiAnalysisState
+import com.yiqiu.shirohaquiz.ai.AiDraftStore
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionConversationMessage
 import com.yiqiu.shirohaquiz.ai.AiSingleQuestionAnalysis
 import com.yiqiu.shirohaquiz.ai.KnowledgeBase
@@ -3336,8 +3337,11 @@ fun PracticeScreen(
                     .firstOrNull { it.split("#").getOrNull(1) == qid }
                     ?: return@collect
                 when (s) {
-                    is AiAnalysisState.Success -> updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                    is AiAnalysisState.Success -> {
+                        AiDraftStore.save(context, key, s.analysis)
+                        updateSingleQuestionAiSessionByKey(key) {
+                            it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                        }
                     }
                     is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
                         it.copy(loadingAction = null, error = s.error)
@@ -3349,6 +3353,17 @@ fun PracticeScreen(
                         it.copy(loadingAction = null, error = "已取消")
                     }
                     else -> Unit
+                }
+            }
+        }
+        LaunchedEffect(currentSessionKey) {
+            val key = currentSessionKey
+            val existing = singleQuestionAiSessions[key]
+            if (existing == null || existing.analysis?.analysis.isNullOrBlank()) {
+                AiDraftStore.load(context, key)?.let { draft ->
+                    updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(initialAnalysis = draft, analysis = draft, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                    }
                 }
             }
         }
@@ -3485,6 +3500,7 @@ fun PracticeScreen(
             if (analysisDraft.isBlank()) {
                 updateSingleQuestionAiSession { state -> state.copy(error = "没有可保存的 AI 解析。") }
             } else if (QuizRepository.updateCurrentPracticeQuestionAnalysis(analysisForStorage, expectedQuestionId = question?.id)) {
+                AiDraftStore.clear(context, currentSessionKey)
                 updateSingleQuestionAiSession { state ->
                     state.copy(
                         error = null,
