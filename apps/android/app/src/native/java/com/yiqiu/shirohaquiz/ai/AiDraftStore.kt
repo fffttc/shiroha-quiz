@@ -38,6 +38,6 @@ object AiDraftStore {
         val tsEntries = all.filterKeys { it.endsWith(".ts") }.map { it.key to it.value }
             .sortedBy { (it.second as? Long) ?: 0L }
         val toRemove = tsEntries.take(20).map { it.first.removeSuffix(".ts") }
-        prefs.edit().apply { toRemove.forEach { remove(it); remove("$it.ts") } apply() }
+        prefs.edit().apply { toRemove.forEach { remove(it); remove("$it.ts") } }
     }
 }

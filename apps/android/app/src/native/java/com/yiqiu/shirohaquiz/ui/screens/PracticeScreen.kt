@@ -3338,7 +3338,7 @@ fun PracticeScreen(
                     ?: return@collect
                 when (s) {
                     is AiAnalysisState.Success -> {
-                        AiDraftStore.save(context, key, s.analysis)
+                        AiDraftStore.save(context, key, s.analysis.analysis)
                         updateSingleQuestionAiSessionByKey(key) {
                             it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
                         }
@@ -3361,8 +3361,18 @@ fun PracticeScreen(
             val existing = singleQuestionAiSessions[key]
             if (existing == null || existing.analysis?.analysis.isNullOrBlank()) {
                 AiDraftStore.load(context, key)?.let { draft ->
+                    val qid = key.split("#").getOrNull(1) ?: return@let
+                    val draftAnalysis = AiSingleQuestionAnalysis(
+                        questionId = qid,
+                        suggestedAnswer = "",
+                        matchesLocalAnswer = null,
+                        analysis = draft,
+                        confidence = "",
+                        needsReview = false,
+                        warning = ""
+                    )
                     updateSingleQuestionAiSessionByKey(key) {
-                        it.copy(initialAnalysis = draft, analysis = draft, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                        it.copy(initialAnalysis = draftAnalysis, analysis = draftAnalysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
                     }
                 }
             }
