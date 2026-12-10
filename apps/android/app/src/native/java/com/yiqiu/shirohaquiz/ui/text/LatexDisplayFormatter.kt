@@ -562,7 +562,7 @@ object LatexDisplayFormatter {
                 withStyle(SpanStyle(color = Color(0xFF6200EE), fontWeight = FontWeight.Bold)) {
                     append(m.groupValues[1])
                 }
-                cursor = m.range.last
+                cursor = m.range.last + 1
             }
             if (cursor < text.length) append(text.substring(cursor))
         }
