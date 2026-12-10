@@ -3303,28 +3303,33 @@ fun PracticeScreen(
             val currentState = singleQuestionAiSessions[key] ?: SingleQuestionAiSessionState()
             singleQuestionAiSessions[key] = transform(currentState)
         }
-        // 订阅 AiAnalysisRunner 状态（多题并行，按 questionId 反查 sessionKey 写入）
+        // 订阅 AiAnalysisRunner 状态，按 questionId 反查 sessionKey 写入，修复换题后结果被丢弃
         LaunchedEffect(Unit) {
-            AiAnalysisRunner.states.collect { statesMap ->
-                statesMap.forEach { (qid, s) ->
-                    val key = QuizRepository.practiceQuestionSessionKeys
-                        .firstOrNull { it.split("#").getOrNull(1) == qid }
-                        ?: return@forEach
-                    when (s) {
-                        is AiAnalysisState.Success -> updateSingleQuestionAiSessionByKey(key) {
-                            it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
-                        }
-                        is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
-                            it.copy(loadingAction = null, error = s.error)
-                        }
-                        is AiAnalysisState.Running -> updateSingleQuestionAiSessionByKey(key) {
-                            it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null)
-                        }
-                        is AiAnalysisState.Cancelled -> updateSingleQuestionAiSessionByKey(key) {
-                            it.copy(loadingAction = null, error = "已取消")
-                        }
-                        else -> Unit
+            AiAnalysisRunner.state.collect { s ->
+                val qid = when (s) {
+                    is AiAnalysisState.Success -> s.questionId
+                    is AiAnalysisState.Running -> s.questionId
+                    is AiAnalysisState.Failed -> s.questionId
+                    is AiAnalysisState.Cancelled -> s.questionId
+                    else -> null
+                } ?: return@collect
+                val key = QuizRepository.practiceQuestionSessionKeys
+                    .firstOrNull { it.split("#").getOrNull(1) == qid }
+                    ?: return@collect
+                when (s) {
+                    is AiAnalysisState.Success -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
                     }
+                    is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = null, error = s.error)
+                    }
+                    is AiAnalysisState.Running -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null, saveNotice = null)
+                    }
+                    is AiAnalysisState.Cancelled -> updateSingleQuestionAiSessionByKey(key) {
+                        it.copy(loadingAction = null, error = "已取消")
+                    }
+                    else -> Unit
                 }
             }
         }
@@ -3975,14 +3980,8 @@ fun PracticeScreen(
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    Text(
-                        text = LatexDisplayFormatter.formatAnnotated(
-                            analysisRaw,
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.tertiary,
-                            MaterialTheme.colorScheme.error,
-                            MaterialTheme.colorScheme.secondary
-                        ),
+                    LatexTextOrFallback(
+                        text = analysisRaw,
                         style = TextStyle(
                             fontSize = 14.sp,
                             lineHeight = 23.sp,
