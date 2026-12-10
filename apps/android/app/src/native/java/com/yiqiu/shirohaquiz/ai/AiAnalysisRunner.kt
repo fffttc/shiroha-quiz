@@ -74,7 +74,7 @@ object AiAnalysisRunner {
 
         currentJob = scope.launch {
             try {
-                val analysis = withTimeoutOrNull((timeoutSeconds + 15) * 1000L) {
+                val analysis = withTimeoutOrNull((timeoutSeconds + 30) * 1000L) {
                     ShirohaAiClient.analyzeSingleQuestion(
                         context = context.applicationContext,
                         apiBaseUrl = apiBaseUrl,

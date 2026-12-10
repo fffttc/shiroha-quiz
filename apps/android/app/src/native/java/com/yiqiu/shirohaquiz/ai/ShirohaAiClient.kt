@@ -15,6 +15,7 @@ import java.net.SocketTimeoutException
 import android.content.Context
 import java.net.UnknownHostException
 import java.util.LinkedHashSet
+import android.util.Log
 import kotlin.text.Regex
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -30,7 +31,7 @@ private enum class StreamState {
     IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
 }
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 180
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 240
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
 private var lastExtractStep: Int? = null
@@ -225,6 +226,7 @@ object ShirohaAiClient {
     ): AiSingleQuestionAnalysis {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val finishReason = mutableListOf<String?>()
+        val t0 = System.currentTimeMillis()
         val content = requestChatCompletion(
             apiBaseUrl = apiBaseUrl,
             apiKey = apiKey,
@@ -247,6 +249,8 @@ object ShirohaAiClient {
             timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
             finishReasonOut = finishReason
         )
+        val dt = System.currentTimeMillis() - t0
+        Log.i("AiAnalysis", "single ${question.id}: request ${dt}ms, rawLen=${content.length}, finishReason=${finishReason.firstOrNull() ?: "null"}")
         // 临时诊断：把原始 AI 响应与解析元数据落盘，供取证（失败不影响主流程，文件不含 API Key）
         try {
             writeAiDiagnosis(
@@ -676,7 +680,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("请求超时。可在 AI 设置里调大超时，或换更快的模型。", error)
+            throw IllegalStateException("AI 生成超时（>240s），可能是网络慢或提示词过长。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
