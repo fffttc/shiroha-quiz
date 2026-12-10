@@ -31,19 +31,6 @@ sealed interface AiAnalysisState {
     data class Cancelled(val questionId: String) : AiAnalysisState
 }
 
-/** 存储每个请求的完整参数，供 worker 处理时使用 */
-private data class RequestParams(
-    val context: Context,
-    val questionId: String,
-    val question: Question,
-    val userAnswer: List<String>,
-    val knowledgeSnippets: List<String>,
-    val apiBaseUrl: String,
-    val apiKey: String,
-    val modelName: String,
-    val timeoutSeconds: Int
-)
-
 object AiAnalysisRunner {
 
     /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
@@ -66,6 +53,19 @@ object AiAnalysisRunner {
     /** 存储每个请求的完整参数，供 worker 处理时使用 */
     private val requestParams = mutableMapOf<String, RequestParams>()
 
+    /** 存储每个请求的完整参数，供 worker 处理时使用 */
+    private data class RequestParams(
+        val context: Context,
+        val questionId: String,
+        val question: Question,
+        val userAnswer: List<String>,
+        val knowledgeSnippets: List<String>,
+        val apiBaseUrl: String,
+        val apiKey: String,
+        val modelName: String,
+        val timeoutSeconds: Int
+    )
+
     /** 单例 worker 协程：串行消费队列，并发度=1 */
     private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
         for (qid in queue) {
@@ -73,24 +73,7 @@ object AiAnalysisRunner {
         }
     }
 
-    /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
-    private const val ANNOTATE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
-    /** 标注超时：90 秒，给足余量避免网络抖动误判 */
-    private const val ANNOTATE_TIMEOUT_SECONDS = 90
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    /** 发起单题补解析（去重：同一题正在跑时直接返回）。
-     * 签名对齐 ShirohaAiClient.analyzeSingleQuestion：
-     *   context: Context,
-     *   apiBaseUrl: String,
-     *   apiKey: String,
-     *   modelName: String,
-     *   question: Question,
-     *   userAnswer: List<String> = emptyList(),
-     *   knowledgeSnippets: List<String> = emptyList(),
-     *   timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-     */
+    /** 发起单题补解析（去重：同一题正在跑时直接返回）。 */
     fun requestSingle(
         context: Context,
         questionId: String,
@@ -158,13 +141,13 @@ object AiAnalysisRunner {
             processQuestion(
                 context = context,
                 questionId = questionId,
-                question = question,
-                userAnswer = userAnswer,
-                knowledgeSnippets = knowledgeSnippets,
-                apiBaseUrl = apiBaseUrl,
-                apiKey = apiKey,
-                modelName = modelName,
-                timeoutSeconds = timeoutSeconds
+                question = params.question,
+                userAnswer = params.userAnswer,
+                knowledgeSnippets = params.knowledgeSnippets,
+                apiBaseUrl = params.apiBaseUrl,
+                apiKey = params.apiKey,
+                modelName = params.modelName,
+                timeoutSeconds = params.timeoutSeconds
             )
         }
     }
@@ -214,6 +197,7 @@ object AiAnalysisRunner {
                 }
             }
         }
+    }
 
     /** 标注重点词：每次生成成功后必须尝试标注（除非已包含标记） */
     private suspend fun annotateIfNeeded(
@@ -256,6 +240,7 @@ object AiAnalysisRunner {
                     )
                 }.getOrDefault(analysis.analysis)
             }.getOrDefault(analysis.analysis)
+        }
 
         // 标注成功（有任一标记且内容变化）→ 返回标注后的 analysis
         if (annotated != analysis.analysis &&
@@ -322,70 +307,6 @@ object AiAnalysisRunner {
 
         requestParams.remove(questionId)
         jobs.remove(questionId)
-    }
-
-    /** 核心处理逻辑：由 worker 串行调用 */
-    private fun process(questionId: String) {
-        val job = jobs[questionId] ?: return
-        if (!job.isActive) {
-            jobs.remove(questionId)
-            requestParams.remove(questionId)
-            return
-        }
-        // 实际处理在 processQuestion 中完成，这里只是确保 job 被跟踪
-    }
-
-    /** 发起单题补解析（去重：同一题正在跑时直接返回）。
-     * 签名对齐 ShirohaAiClient.analyzeSingleQuestion：
-     *   context: Context,
-     *   apiBaseUrl: String,
-     *   apiKey: String,
-     *   modelName: String,
-     *   question: Question,
-     *   userAnswer: List<String> = emptyList(),
-     *   knowledgeSnippets: List<String> = emptyList(),
-     *   timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-     */
-    fun requestSingle(
-        context: Context,
-        questionId: String,
-        question: Question,
-        userAnswer: List<String> = emptyList(),
-        knowledgeSnippets: List<String> = emptyList(),
-        apiBaseUrl: String = QuizRepository.aiApiBaseUrl,
-        apiKey: String = QuizRepository.aiApiKey,
-        modelName: String = QuizRepository.aiModelName,
-        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
-    ) {
-        // 同一题若已在跑，直接返回（去重）
-        if (jobs[questionId]?.isActive == true) return
-
-        // 入队：队列满则标记失败，不静默
-        if (!queue.trySend(questionId)) {
-            _states.update { it + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试")) }
-            return
-        }
-
-        // 存储请求参数供 worker 使用
-        requestParams[questionId] = RequestParams(
-            context = context,
-            questionId = questionId,
-            question = question,
-            userAnswer = userAnswer,
-            knowledgeSnippets = knowledgeSnippets,
-            apiBaseUrl = apiBaseUrl,
-            apiKey = apiKey,
-            modelName = modelName,
-            timeoutSeconds = timeoutSeconds
-        )
-
-        // 置 Running 状态
-        _states.update { it + (questionId to AiAnalysisState.Running(questionId)) }
-
-        // 创建占位 Job（实际处理由 worker 完成，这里仅记录用于取消）
-        jobs[questionId] = scope.launch {
-            // 实际处理由 worker 完成，这里仅做标记
-        }
     }
 
     /** 取消所有进行中的补解析 */
