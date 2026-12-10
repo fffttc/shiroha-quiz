@@ -9,10 +9,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 /**
  * AI 补解析执行层：纯业务逻辑，不含 UI/通知/前台服务（留给批 3）。
@@ -78,8 +81,9 @@ object AiAnalysisRunner {
         _state.value = AiAnalysisState.Running(questionId)
 
         currentJob = scope.launch {
-            try {
-                val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
+            // 网络失败自动重试 1 次（仅 IOException/SocketTimeoutException）
+            val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
+                runCatching {
                     ShirohaAiClient.analyzeSingleQuestion(
                         context = context.applicationContext,
                         apiBaseUrl = apiBaseUrl,
@@ -90,10 +94,30 @@ object AiAnalysisRunner {
                         knowledgeSnippets = knowledgeSnippets,
                         timeoutSeconds = timeoutSeconds
                     )
+                }.getOrElse { e ->
+                    if (e is IOException || e is SocketTimeoutException) {
+                        Log.w("AiAnalysisRunner", "analyze failed, retry once: ${e.message}")
+                        delay(2000)
+                        runCatching {
+                            ShirohaAiClient.analyzeSingleQuestion(
+                                context = context.applicationContext,
+                                apiBaseUrl = apiBaseUrl,
+                                apiKey = apiKey,
+                                modelName = modelName,
+                                question = question,
+                                userAnswer = userAnswer,
+                                knowledgeSnippets = knowledgeSnippets,
+                                timeoutSeconds = timeoutSeconds
+                            )
+                        }.getOrElse { throw it }
+                    } else {
+                        throw e
+                    }
                 }
-                if (analysis == null) {
-                    _state.value = AiAnalysisState.Failed(questionId, "生成超时，请重试")
-                } else {
+            }
+            if (analysis == null) {
+                _state.value = AiAnalysisState.Failed(questionId, "生成超时（已重试 1 次），请重试")
+            } else {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 

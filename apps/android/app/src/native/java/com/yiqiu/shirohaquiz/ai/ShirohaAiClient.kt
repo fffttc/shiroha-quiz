@@ -918,13 +918,14 @@ object ShirohaAiClient {
             val path = image.localPath
             val file = File(path)
             if (!file.exists()) continue
+            var bitmap: Bitmap? = null
             try {
-                var bitmap = BitmapFactory.decodeFile(path)
+                bitmap = BitmapFactory.decodeFile(path)
                 if (bitmap == null) continue
-                // 按最长边 1024px 等比缩放
+                // 按最长边 800px 等比缩放（降低内存峰值）
                 val maxSide = maxOf(bitmap.width, bitmap.height)
-                if (maxSide > 1024) {
-                    val scale = 1024.0 / maxSide
+                if (maxSide > 800) {
+                    val scale = 800.0 / maxSide
                     bitmap = Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true)
                 }
                 // 编码为 Base64，超 400_000 字节时降质到 50 重编一次
@@ -944,6 +945,8 @@ object ShirohaAiClient {
             } catch (e: Exception) {
                 // 跳过读取/编码失败的图片
                 continue
+            } finally {
+                bitmap?.recycle() // 及时释放 Bitmap 内存
             }
         }
         return base64List
