@@ -2014,7 +2014,7 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                 )
             }
             Text(
-                text = LatexDisplayFormatter.formatAnnotated(formatAnalysisForDisplay(result.analysis)),
+                text = LatexDisplayFormatter.formatAnnotated(formatAnalysisForDisplay(result.analysis), MaterialTheme.colorScheme),
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

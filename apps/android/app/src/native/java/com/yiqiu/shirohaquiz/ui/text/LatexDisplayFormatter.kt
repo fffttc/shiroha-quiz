@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ui.text
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -7,6 +8,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
 
 /**
  * UI-only LaTeX text formatter.
@@ -529,12 +531,13 @@ object LatexDisplayFormatter {
     }
 
     /** 渲染为 AnnotatedString：LaTeX 格式化后，对〔…〕与 $…$ 外的标记加粗三色/四色。 */
-    fun formatAnnotated(text: String): AnnotatedString {
+    @Composable
+    fun formatAnnotated(text: String, colorScheme: ColorScheme = MaterialTheme.colorScheme): AnnotatedString {
         if (!latexRenderingEnabled) return AnnotatedString(text)
-        return applyHighlights(formatInternal(text))
+        return applyHighlights(formatInternal(text), colorScheme)
     }
 
-    private fun applyHighlights(text: String): AnnotatedString {
+    private fun applyHighlights(text: String, colorScheme: ColorScheme): AnnotatedString {
         val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
         if (!hasMarkers) return AnnotatedString(text)
         
@@ -575,11 +578,11 @@ object LatexDisplayFormatter {
                 if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
                 
                 val (color, weight) = when {
-                    m.value.startsWith("**") -> Color(MaterialTheme.colorScheme.primary) to FontWeight.Bold
-                    m.value.startsWith("__") -> Color(MaterialTheme.colorScheme.tertiary) to FontWeight.Bold
-                    m.value.startsWith("~~") -> Color(MaterialTheme.colorScheme.error) to FontWeight.Bold
-                    m.value.startsWith("++") -> Color(MaterialTheme.colorScheme.secondary) to FontWeight.Bold
-                    else -> Color(MaterialTheme.colorScheme.primary) to FontWeight.Bold
+                    m.value.startsWith("**") -> Color(colorScheme.primary) to FontWeight.Bold
+                    m.value.startsWith("__") -> Color(colorScheme.tertiary) to FontWeight.Bold
+                    m.value.startsWith("~~") -> Color(colorScheme.error) to FontWeight.Bold
+                    m.value.startsWith("++") -> Color(colorScheme.secondary) to FontWeight.Bold
+                    else -> Color(colorScheme.primary) to FontWeight.Bold
                 }
                 withStyle(SpanStyle(color = color, fontWeight = weight)) {
                     append(m.groupValues[1])
