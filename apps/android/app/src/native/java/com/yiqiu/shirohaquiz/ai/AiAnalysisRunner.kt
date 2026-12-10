@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,10 +17,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * AI 补解析执行层：纯业务逻辑，不含 UI/通知/前台服务（留给批 3）。
  * 所有公开方法需显式传入 Context，不持有 appContext。
+ * 支持多题并发排队，串行处理，每题独立状态。
  */
 sealed interface AiAnalysisState {
     object Idle : AiAnalysisState
@@ -38,24 +41,48 @@ object AiAnalysisRunner {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
-    val state: StateFlow<AiAnalysisState> = _state
+    /** 每题独立状态：key=questionId，value=该题当前状态 */
+    private val _states = MutableStateFlow<Map<String, AiAnalysisState>>(emptyMap())
+    val states: StateFlow<Map<String, AiAnalysisState>> = _states
 
-    private var currentJob: Job? = null
-    private var currentQuestionId: String? = null
+    /** 正在运行的任务：key=questionId -> Job */
+    private val jobs = ConcurrentHashMap<String, Job>()
 
-    /**
-     * 发起单题补解析（去重：同一题正在跑时直接返回）。
-     * 签名对齐 ShirohaAiClient.analyzeSingleQuestion：
-     *   context: Context,
-     *   apiBaseUrl: String,
-     *   apiKey: String,
-     *   modelName: String,
-     *   question: Question,
-     *   userAnswer: List<String> = emptyList(),
-     *   knowledgeSnippets: List<String> = emptyList(),
-     *   timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-     */
+    /** 存储每个请求的完整参数，供 worker 处理时使用 */
+    private val requestParams = mutableMapOf<String, RequestParams>()
+
+    /** 串行队列：最多缓存 5 个题目，FIFO 处理，并发度=1 */
+    private val queue = Channel<String>(capacity = 5)
+
+    /** 存储每个请求的完整参数，供 worker 处理时使用 */
+    private data class RequestParams(
+        val context: Context,
+        val questionId: String,
+        val question: Question,
+        val userAnswer: List<String>,
+        val knowledgeSnippets: List<String>,
+        val apiBaseUrl: String,
+        val apiKey: String,
+        val modelName: String,
+        val timeoutSeconds: Int
+    )
+
+    /** 单例 worker 协程：串行消费队列，并发度=1（在 object 初始化时启动一次） */
+    init {
+        scope.launch {
+            for (qid in queue) {
+                val job = scope.launch {
+                    process(qid)
+                }
+                jobs[qid] = job
+                job.join() // 串行等待当前题完成，再取下一个
+                jobs.remove(qid)
+                requestParams.remove(qid)
+            }
+        }
+    }
+
+    /** 发起单题补解析。同 qid 有任务则取消旧任务后重新入队；不同 qid 一律入队（失败→置 Failed）。不取消其它题。 */
     fun requestSingle(
         context: Context,
         questionId: String,
@@ -67,131 +94,216 @@ object AiAnalysisRunner {
         modelName: String = QuizRepository.aiModelName,
         timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
     ) {
-        if (currentJob?.isActive == true && currentQuestionId == questionId) {
-            // 上一次请求未收尾（挂起/取消但 state 未改），先取消旧任务并恢复 Idle，再开新请求；
-            // 不再静默 return，避免 state 永远停在 Running 导致 UI 一直「生成中」。
-            currentJob?.cancel()
-            currentJob = null
-            currentQuestionId = null
-            _state.value = AiAnalysisState.Idle
+        // 同一题若已在跑，先取消旧任务；不取消其它题
+        jobs[questionId]?.cancel()
+        jobs.remove(questionId)
+
+        // 入队：队列满则标记失败，不静默
+        if (!queue.trySend(questionId)) {
+            _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试"))
+            return
         }
 
-        currentJob?.cancel()
-        currentQuestionId = questionId
-        _state.value = AiAnalysisState.Running(questionId)
+        // 存储请求参数供 worker 使用
+        requestParams[questionId] = RequestParams(
+            context = context,
+            questionId = questionId,
+            question = question,
+            userAnswer = userAnswer,
+            knowledgeSnippets = knowledgeSnippets,
+            apiBaseUrl = apiBaseUrl,
+            apiKey = apiKey,
+            modelName = modelName,
+            timeoutSeconds = timeoutSeconds
+        )
 
-        currentJob = scope.launch {
+        // 置 Running 状态
+        _states.value = _states.value + (questionId to AiAnalysisState.Running(questionId))
+    }
+
+    /** 核心处理逻辑：由 worker 串行调用（suspend，等完成后再取下一个） */
+    private fun process(qid: String) {
+        val params = requestParams[qid] ?: return
+        val context = params.context
+        val questionId = params.questionId
+        val question = params.question
+        val userAnswer = params.userAnswer
+        val knowledgeSnippets = params.knowledgeSnippets
+        val apiBaseUrl = params.apiBaseUrl
+        val apiKey = params.apiKey
+        val modelName = params.modelName
+        val timeoutSeconds = params.timeoutSeconds
+
+        try {
+            // 置 Running 状态
+            _states.value = _states.value + (questionId to AiAnalysisState.Running(questionId))
+
+            val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
+                analyzeSingle(
+                    context = context.applicationContext,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    question = question,
+                    userAnswer = userAnswer,
+                    knowledgeSnippets = knowledgeSnippets,
+                    timeoutSeconds = timeoutSeconds
+                )
+            }
+
+            if (analysis == null) {
+                _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "生成超时（已重试 1 次），请重试"))
+            } else {
+                // 先把原始解析推给 UI，保证首屏秒出
+                _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis))
+
+                // 每题都走这个判断：文本已含四类标记任一（**/__/~~/++）→ 跳过独立标注（省时间）；
+                // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
+                val text = analysis.analysis
+                val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
+                if (!hasMarkers) {
+                    val annotated = annotateIfNeeded(
+                        context = context.applicationContext,
+                        apiBaseUrl = apiBaseUrl,
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        analysis = analysis
+                    )
+                    if (annotated != analysis.analysis &&
+                        (annotated.contains("**") || annotated.contains("__") ||
+                         annotated.contains("~~") || annotated.contains("++"))) {
+                        _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated)))
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("AiAnalysisRunner", "failed: ${e.message}")
+            _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, e.message ?: "未知错误"))
+        } finally {
+            jobs.remove(questionId)
+            requestParams.remove(questionId)
+        }
+    }
+
+    /** 执行单题分析（含网络失败重试 1 次），返回 null 表示超时。 */
+    private suspend fun analyzeSingle(
+        context: Context,
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        question: Question,
+        userAnswer: List<String>,
+        knowledgeSnippets: List<String>,
+        timeoutSeconds: Int
+    ): AiSingleQuestionAnalysis? {
+        return try {
+            ShirohaAiClient.analyzeSingleQuestion(
+                context = context,
+                apiBaseUrl = apiBaseUrl,
+                apiKey = apiKey,
+                modelName = modelName,
+                question = question,
+                userAnswer = userAnswer,
+                knowledgeSnippets = knowledgeSnippets,
+                timeoutSeconds = timeoutSeconds
+            )
+        } catch (e: IOException) {
+            Log.w("AiAnalysisRunner", "analyze failed, retry once: ${e.message}")
+            delay(2000)
             try {
-                // 网络失败自动重试 1 次（仅 IOException/SocketTimeoutException）
-                val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
-                    runCatching {
-                        ShirohaAiClient.analyzeSingleQuestion(
-                            context = context.applicationContext,
-                            apiBaseUrl = apiBaseUrl,
-                            apiKey = apiKey,
-                            modelName = modelName,
-                            question = question,
-                            userAnswer = userAnswer,
-                            knowledgeSnippets = knowledgeSnippets,
-                            timeoutSeconds = timeoutSeconds
-                        )
-                    }.getOrElse { e ->
-                        if (e is IOException || e is SocketTimeoutException) {
-                            Log.w("AiAnalysisRunner", "analyze failed, retry once: ${e.message}")
-                            delay(2000)
-                            runCatching {
-                                ShirohaAiClient.analyzeSingleQuestion(
-                                    context = context.applicationContext,
-                                    apiBaseUrl = apiBaseUrl,
-                                    apiKey = apiKey,
-                                    modelName = modelName,
-                                    question = question,
-                                    userAnswer = userAnswer,
-                                    knowledgeSnippets = knowledgeSnippets,
-                                    timeoutSeconds = timeoutSeconds
-                                )
-                            }.getOrElse { throw it }
-                        } else {
-                            throw e
-                        }
-                    }
-                }
-
-                if (analysis == null) {
-                    _state.value = AiAnalysisState.Failed(questionId, "生成超时（已重试 1 次），请重试")
-                } else {
-                    // 先把原始解析推给 UI，保证首屏秒出
-                    _state.value = AiAnalysisState.Success(questionId, analysis)
-
-                    // 每题都走这个判断：文本已含四类标记任一（**/__/~~/++）→ 跳过独立标注（省时间）；
-                    // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
-                    val text = analysis.analysis
-                    val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
-                    if (!hasMarkers) {
-                        scope.launch {
-                            runCatching {
-                                // 先用快模型
-                                val annotated = runCatching {
-                                    ShirohaAiClient.annotateKeyTerms(
-                                        context = context.applicationContext,
-                                        apiBaseUrl = apiBaseUrl,
-                                        apiKey = apiKey,
-                                        modelName = ANNOTATE_MODEL,
-                                        analysisText = analysis.analysis,
-                                        timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
-                                    )
-                                }.getOrElse { e ->
-                                    // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
-                                    Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
-                                    runCatching {
-                                        ShirohaAiClient.annotateKeyTerms(
-                                            context = context.applicationContext,
-                                            apiBaseUrl = apiBaseUrl,
-                                            apiKey = apiKey,
-                                            modelName = modelName,
-                                            analysisText = analysis.analysis,
-                                            timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
-                                        )
-                                    }.getOrDefault(analysis.analysis)
-                                }
-
-                                // 仅当标注成功（有 **/__/~~/++ 任一标记）且内容变化 → 更新草稿，保持其它字段不变
-                                if (annotated != analysis.analysis && (annotated.contains("**") || annotated.contains("__") || annotated.contains("~~") || annotated.contains("++"))) {
-                                    _state.value = AiAnalysisState.Success(
-                                        questionId,
-                                        analysis.copy(analysis = annotated)
-                                    )
-                                }
-                                // 失败/无变化/无标记：静默忽略，保留原文
-                            }
-                            // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("AiAnalysisRunner", "failed: ${e.message}")
-                _state.value = AiAnalysisState.Failed(questionId, e.message ?: "未知错误")
-            } finally {
-                if (currentQuestionId == questionId) {
-                    currentJob = null
-                    currentQuestionId = null
-                }
+                ShirohaAiClient.analyzeSingleQuestion(
+                    context = context,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    question = question,
+                    userAnswer = userAnswer,
+                    knowledgeSnippets = knowledgeSnippets,
+                    timeoutSeconds = timeoutSeconds
+                )
+            } catch (e2: Exception) {
+                throw e2
+            }
+        } catch (e: SocketTimeoutException) {
+            Log.w("AiAnalysisRunner", "analyze failed, retry once: ${e.message}")
+            delay(2000)
+            try {
+                ShirohaAiClient.analyzeSingleQuestion(
+                    context = context,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    question = question,
+                    userAnswer = userAnswer,
+                    knowledgeSnippets = knowledgeSnippets,
+                    timeoutSeconds = timeoutSeconds
+                )
+            } catch (e2: Exception) {
+                throw e2
             }
         }
     }
 
-    /**
-     * 取消当前进行中的补解析。
-     * 仅 cancel 当前 job，不影响后续任务；不再操作前台服务（留给批 3）。
-     */
-    fun cancel(context: Context) {
-        currentJob?.cancel()
-        currentJob = null
-        currentQuestionId?.let { id ->
-            _state.value = AiAnalysisState.Cancelled(id)
+    /** 标注重点词：每次生成成功后必须尝试标注（除非已包含标记） */
+    private suspend fun annotateIfNeeded(
+        context: Context,
+        apiBaseUrl: String,
+        apiKey: String,
+        modelName: String,
+        analysis: AiSingleQuestionAnalysis
+    ): AiSingleQuestionAnalysis {
+        val text = analysis.analysis
+        // 已包含任一标记 → 跳过
+        if (text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")) {
+            return analysis
         }
-        currentQuestionId = null
+
+        // 必须尝试标注
+        val annotated = try {
+            // 先用快模型
+            try {
+                ShirohaAiClient.annotateKeyTerms(
+                    context = context,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = ANNOTATE_MODEL,
+                    analysisText = analysis.analysis,
+                    timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                )
+            } catch (e: Exception) {
+                // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
+                Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                ShirohaAiClient.annotateKeyTerms(
+                    context = context,
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    analysisText = analysis.analysis,
+                    timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                )
+            }
+        } catch (e: Exception) {
+            analysis.analysis
+        }
+
+        // 标注成功（有任一标记且内容变化）→ 返回标注后的 analysis
+        if (annotated != analysis.analysis &&
+            (annotated.contains("**") || annotated.contains("__") ||
+             annotated.contains("~~") || annotated.contains("++"))) {
+            return analysis.copy(analysis = annotated)
+        }
+        // 失败/无变化/无标记：记录日志，保留原文
+        Log.w("AiAnalysisRunner", "annotate failed: no valid markers or content unchanged")
+        return analysis
+    }
+
+    /** 取消所有进行中的补解析 */
+    fun cancel(context: Context) {
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        requestParams.clear()
+        _states.value = emptyMap()
     }
 }
