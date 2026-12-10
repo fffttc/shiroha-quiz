@@ -28,6 +28,11 @@ sealed interface AiAnalysisState {
 
 object AiAnalysisRunner {
 
+    /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
+    private const val ANNOTATE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    /** 标注超时：40 秒，避免拖住 */
+    private const val ANNOTATE_TIMEOUT_SECONDS = 40
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
@@ -89,8 +94,45 @@ object AiAnalysisRunner {
                 if (analysis == null) {
                     _state.value = AiAnalysisState.Failed(questionId, "生成超时，请重试")
                 } else {
-                    // 标注改为手动触发（保存到题库时再调），此处不再自动跑 annotateKeyTerms
+                    // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
+
+                    // 异步标注重点词（用 lightning-30b 快模型），不阻塞主流程
+                    scope.launch {
+                        val annotated = runCatching {
+                            // 先用快模型
+                            ShirohaAiClient.annotateKeyTerms(
+                                context = context.applicationContext,
+                                apiBaseUrl = apiBaseUrl,
+                                apiKey = apiKey,
+                                modelName = ANNOTATE_MODEL,
+                                analysisText = analysis.analysis,
+                                timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                            )
+                        }.getOrElse { e ->
+                            // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
+                            Log.w("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                            runCatching {
+                                ShirohaAiClient.annotateKeyTerms(
+                                    context = context.applicationContext,
+                                    apiBaseUrl = apiBaseUrl,
+                                    apiKey = apiKey,
+                                    modelName = modelName,
+                                    analysisText = analysis.analysis,
+                                    timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                )
+                            }.getOrDefault(analysis.analysis)
+                        }
+
+                        // 标注成功（有 ** 标记）且内容变化 → 更新草稿，保持其它字段不变
+                        if (annotated != analysis.analysis && annotated.contains("**")) {
+                            _state.value = AiAnalysisState.Success(
+                                questionId,
+                                analysis.copy(analysis = annotated)
+                            )
+                        }
+                        // 失败/无变化/无标记：静默忽略，保留原文
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
