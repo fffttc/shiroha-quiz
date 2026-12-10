@@ -3,6 +3,7 @@ package com.yiqiu.shirohaquiz.ai
 import android.content.Context
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * AI 补解析执行层：纯业务逻辑，不含 UI/通知/前台服务（留给批 3）。
@@ -56,7 +58,14 @@ object AiAnalysisRunner {
         modelName: String = QuizRepository.aiModelName,
         timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
     ) {
-        if (currentJob?.isActive == true && currentQuestionId == questionId) return
+        if (currentJob?.isActive == true && currentQuestionId == questionId) {
+            // 上一次请求未收尾（挂起/取消但 state 未改），先取消旧任务并恢复 Idle，再开新请求；
+            // 不再静默 return，避免 state 永远停在 Running 导致 UI 一直「生成中」。
+            currentJob?.cancel()
+            currentJob = null
+            currentQuestionId = null
+            _state.value = AiAnalysisState.Idle
+        }
 
         currentJob?.cancel()
         currentQuestionId = questionId
@@ -64,18 +73,25 @@ object AiAnalysisRunner {
 
         currentJob = scope.launch {
             try {
-                val analysis = ShirohaAiClient.analyzeSingleQuestion(
-                    context = context.applicationContext,
-                    apiBaseUrl = apiBaseUrl,
-                    apiKey = apiKey,
-                    modelName = modelName,
-                    question = question,
-                    userAnswer = userAnswer,
-                    knowledgeSnippets = knowledgeSnippets,
-                    timeoutSeconds = timeoutSeconds
-                )
-
-                _state.value = AiAnalysisState.Success(questionId, analysis)
+                val analysis = withTimeoutOrNull((timeoutSeconds + 15) * 1000L) {
+                    ShirohaAiClient.analyzeSingleQuestion(
+                        context = context.applicationContext,
+                        apiBaseUrl = apiBaseUrl,
+                        apiKey = apiKey,
+                        modelName = modelName,
+                        question = question,
+                        userAnswer = userAnswer,
+                        knowledgeSnippets = knowledgeSnippets,
+                        timeoutSeconds = timeoutSeconds
+                    )
+                }
+                if (analysis == null) {
+                    _state.value = AiAnalysisState.Failed(questionId, "生成超时，请重试")
+                } else {
+                    _state.value = AiAnalysisState.Success(questionId, analysis)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = AiAnalysisState.Failed(questionId, e.message ?: "未知错误")
             } finally {
