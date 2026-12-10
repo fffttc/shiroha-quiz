@@ -157,6 +157,8 @@ object AiAnalysisRunner {
                                     questionId,
                                     analysis.copy(analysis = annotated)
                                 )
+                            } else {
+                                Log.w("AiAnalysisRunner", "annotate failed: no valid markers or content unchanged")
                             }
                             // 失败/无变化/无标记：静默忽略，保留原文
                         }

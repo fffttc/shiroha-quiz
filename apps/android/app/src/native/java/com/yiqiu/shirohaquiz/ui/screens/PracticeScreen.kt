@@ -1945,7 +1945,13 @@ private fun SingleQuestionAiConversationCard(messages: List<SingleQuestionAiChat
                         color = if (message.isUser) ShirohaColors.BrandPrimarySoft else ShirohaColors.CardWhite78
                     ) {
                         Text(
-                            text = LatexDisplayFormatter.format(formatAnalysisForDisplay(message.content)),
+                            text = LatexDisplayFormatter.formatAnnotated(
+                                formatAnalysisForDisplay(message.content),
+                                MaterialTheme.colorScheme.primary,
+                                MaterialTheme.colorScheme.tertiary,
+                                MaterialTheme.colorScheme.error,
+                                MaterialTheme.colorScheme.secondary
+                            ),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurface
@@ -3603,8 +3609,14 @@ fun PracticeScreen(
             } else {
                 "第 ${if (question.type == QuestionType.JUDGE) "判断" else ""}${QuizRepository.practiceIndex + 1} / ${practiceQuestions.size} 题"
             }
-            LatexTextOrFallback(
-                text = questionRawText,
+            Text(
+                text = LatexDisplayFormatter.formatAnnotated(
+                    questionRawText,
+                    MaterialTheme.colorScheme.primary,
+                    MaterialTheme.colorScheme.tertiary,
+                    MaterialTheme.colorScheme.error,
+                    MaterialTheme.colorScheme.secondary
+                ),
                 modifier = (if (QuizRepository.screenReaderAssistEnabled) {
                     Modifier.semantics {
                         liveRegion = LiveRegionMode.Polite
@@ -3618,8 +3630,7 @@ fun PracticeScreen(
                     lineHeight = QuizRepository.questionLineHeightSp().sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
-                ),
-                heightPx = QuizRepository.questionFontSizeSp()
+                )
             )
             if (question.images.isNotEmpty()) {
                 Spacer(Modifier.height(14.dp))
@@ -3952,14 +3963,20 @@ fun PracticeScreen(
                     question.type == QuestionType.SHORT -> "参考答案"
                     else -> "正确答案"
                 }
-                LatexTextOrFallback(
-                text = "${answerLabel}：\n$answerText",
-                style = TextStyle(
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface
+                Text(
+                    text = LatexDisplayFormatter.formatAnnotated(
+                        "${answerLabel}：\n$answerText",
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.tertiary,
+                        MaterialTheme.colorScheme.error,
+                        MaterialTheme.colorScheme.secondary
+                    ),
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 )
-            )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "解析",
@@ -3980,8 +3997,14 @@ fun PracticeScreen(
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    LatexTextOrFallback(
-                        text = analysisRaw,
+                    Text(
+                        text = LatexDisplayFormatter.formatAnnotated(
+                            analysisRaw,
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.tertiary,
+                            MaterialTheme.colorScheme.error,
+                            MaterialTheme.colorScheme.secondary
+                        ),
                         style = TextStyle(
                             fontSize = 14.sp,
                             lineHeight = 23.sp,
