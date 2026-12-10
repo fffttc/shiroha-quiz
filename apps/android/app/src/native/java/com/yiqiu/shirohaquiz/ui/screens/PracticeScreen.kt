@@ -1984,6 +1984,24 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                     StatusChip(text = aiConfidenceLabel(result.confidence))
                 }
             }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.size(10.dp).background(Color(0xFF1976D2)))
+                Text(text = "术语/药名", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(modifier = Modifier.size(10.dp).background(Color(0xFF7B1FA2)))
+                Text(text = "机制/靶点", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(modifier = Modifier.size(10.dp).background(Color(0xFFD32F2F)))
+                Text(text = "易混易错", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Box(modifier = Modifier.size(10.dp).background(Color(0xFFF57C00)))
+                Text(text = "书本外补充", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (!result.structuredMissing && result.suggestedAnswer.isNotBlank()) {
                 Text(
                     text = "参考答案：${result.suggestedAnswer}",

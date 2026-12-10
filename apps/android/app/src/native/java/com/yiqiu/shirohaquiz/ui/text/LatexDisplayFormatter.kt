@@ -598,7 +598,7 @@ object LatexDisplayFormatter {
                     m.value.startsWith("++") -> outColor to FontWeight.Bold
                     else -> termColor to FontWeight.Bold
                 }
-                withStyle(SpanStyle(color = color, fontWeight = weight)) {
+                withStyle(SpanStyle(color = color, fontWeight = weight, background = color.copy(alpha = 0.13f))) {
                     append(m.groupValues[1])
                 }
                 cursor = m.range.last + 1
