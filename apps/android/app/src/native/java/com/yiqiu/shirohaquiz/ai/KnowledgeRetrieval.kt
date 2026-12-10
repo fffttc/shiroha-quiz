@@ -82,7 +82,7 @@ object KnowledgeRetrieval {
         }
         val snippets = result
         val dt = System.currentTimeMillis() - t0
-        Log.i("AiAnalysis", "retrieval ${dt}ms, snippets=${snippets.size}")
+        Log.i("AiAnalysis", "retrieval ${dt}ms, snippets=${snippets.size}, vector=$useVector")
         snippets
     }.getOrDefault(emptyList())
 }

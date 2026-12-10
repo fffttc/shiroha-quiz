@@ -15,6 +15,7 @@ import java.net.SocketTimeoutException
 import android.content.Context
 import java.net.UnknownHostException
 import java.util.LinkedHashSet
+import java.util.concurrent.TimeUnit
 import android.util.Log
 import kotlin.text.Regex
 import android.graphics.Bitmap
@@ -31,7 +32,7 @@ private enum class StreamState {
     IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
 }
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 300
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 480
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
 private var lastExtractStep: Int? = null
@@ -246,7 +247,7 @@ object ShirohaAiClient {
                     .toString(),
                 question.images
             ),
-            timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+            timeoutSeconds = timeoutSeconds.coerceIn(15, 480),
             finishReasonOut = finishReason
         )
         val dt = System.currentTimeMillis() - t0
@@ -449,53 +450,53 @@ object ShirohaAiClient {
         texts: List<String>,
         inputType: String? = null,
         batchSize: Int = 8,
-        timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+        timeoutSeconds: Int = 30
     ): List<FloatArray> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         if (texts.isEmpty()) return emptyList()
         val chatUrl = AiEndpointPolicy.endpoint(apiBaseUrl)
         val embedPath = chatUrl.encodedPath.replace("/chat/completions", "/embeddings")
         val url = chatUrl.newBuilder().encodedPath(embedPath).build()
-        val client = AiEndpointPolicy.client(url, timeoutSeconds.coerceIn(15, 180) * 1000L)
+        // embedding 专用短超时：30 秒，失败即快速返回空列表走 bigram 回退
+        val client = AiEndpointPolicy.client(url, timeoutSeconds.coerceIn(15, 30) * 1000L)
+            .newBuilder()
+            .callTimeout(timeoutSeconds.toLong(), TimeUnit.SECONDS)
+            .readTimeout(timeoutSeconds.toLong(), TimeUnit.SECONDS)
+            .build()
         val out = ArrayList<FloatArray>(texts.size)
         val batches = texts.chunked(batchSize)
         batches.forEachIndexed { batchIndex, batch ->
             val batchNo = batchIndex + 1
             val totalBatches = batches.size
-            var lastError: Throwable? = null
             val batchVecs: List<FloatArray> = runCatching {
-                var attemptVecs: List<FloatArray>? = null
-                for (attempt in 1..3) {
-                    try {
-                        val body = JSONObject()
-                            .put("model", modelName.trim())
-                            .put("input", JSONArray().also { arr -> batch.forEach { arr.put(it) } })
-                        if (inputType != null && modelName.trim().startsWith("nvidia/")) body.put("input_type", inputType)
-                        val request = AiEndpointPolicy.request(url, apiKey)
-                            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                            .build()
-                        val (code, text) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
-                        if (code !in 200..299) throw IllegalStateException(formatHttpError(code, text))
-                        val arr = JSONObject(text).optJSONArray("data")
-                            ?: throw IllegalStateException("向量接口没有返回 data，请确认模型支持 /embeddings。")
-                        val vecs = ArrayList<FloatArray>(batch.size)
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            val vec = obj.optJSONArray("embedding") ?: continue
-                            val f = FloatArray(vec.length()) { idx -> vec.optDouble(idx, 0.0).toFloat() }
-                            vecs.add(f)
-                        }
-                        attemptVecs = vecs
-                        break
-                    } catch (e: IOException) {
-                        lastError = e
-                        if (attempt >= 3) throw e
-                        Thread.sleep(attempt * 1000L)
+                try {
+                    val body = JSONObject()
+                        .put("model", modelName.trim())
+                        .put("input", JSONArray().also { arr -> batch.forEach { arr.put(it) } })
+                    if (inputType != null && modelName.trim().startsWith("nvidia/")) body.put("input_type", inputType)
+                    val request = AiEndpointPolicy.request(url, apiKey)
+                        .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val (code, text) = client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+                    if (code !in 200..299) throw IllegalStateException(formatHttpError(code, text))
+                    val arr = JSONObject(text).optJSONArray("data")
+                        ?: throw IllegalStateException("向量接口没有返回 data，请确认模型支持 /embeddings。")
+                    val vecs = ArrayList<FloatArray>(batch.size)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val vec = obj.optJSONArray("embedding") ?: continue
+                        val f = FloatArray(vec.length()) { idx -> vec.optDouble(idx, 0.0).toFloat() }
+                        vecs.add(f)
                     }
+                    vecs
+                } catch (e: Exception) {
+                    // embedding 失败直接抛出，上层 catch 会返回空列表触发 bigram 回退
+                    throw IllegalStateException("embedding 第 $batchNo/$totalBatches 批失败：${e.message}", e)
                 }
-                attemptVecs ?: throw IllegalStateException("未获取到向量")
             }.getOrElse {
-                throw IllegalStateException("网络中断（第 $batchNo/$totalBatches 批失败，已成功 ${out.size} 块）。可再点一次继续，会从断点接着补。")
+                // 任意批次失败 → 全部回退 bigram（返回空列表）
+                Log.w("AiAnalysis", "embedding 批次 $batchNo/$totalBatches 失败，回退 bigram：${it.message}")
+                return@embedTexts emptyList()
             }
             out.addAll(batchVecs)
         }
@@ -680,7 +681,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("AI 生成超时（>300s），可能是网络慢或提示词过长。", error)
+            throw IllegalStateException("AI 生成超时（>480s），可能是网络慢或提示词过长。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
