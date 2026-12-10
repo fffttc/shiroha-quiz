@@ -217,30 +217,28 @@ object AiAnalysisRunner {
         // 必须尝试标注
         val annotated = runCatching {
             // 先用快模型
+            ShirohaAiClient.annotateKeyTerms(
+                context = context.applicationContext,
+                apiBaseUrl = apiBaseUrl,
+                apiKey = apiKey,
+                modelName = ANNOTATE_MODEL,
+                analysisText = analysis.analysis,
+                timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+            )
+        }.recover { e ->
+            // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
+            Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
             runCatching {
                 ShirohaAiClient.annotateKeyTerms(
                     context = context.applicationContext,
                     apiBaseUrl = apiBaseUrl,
                     apiKey = apiKey,
-                    modelName = ANNOTATE_MODEL,
+                    modelName = modelName,
                     analysisText = analysis.analysis,
                     timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                 )
-            }.getOrElse { e ->
-                // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
-                Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
-                runCatching {
-                    ShirohaAiClient.annotateKeyTerms(
-                        context = context.applicationContext,
-                        apiBaseUrl = apiBaseUrl,
-                        apiKey = apiKey,
-                        modelName = modelName,
-                        analysisText = analysis.analysis,
-                        timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
-                    )
-                }.getOrElse { analysis.analysis }
             }.getOrElse { analysis.analysis }
-        }
+        }.getOrElse { analysis.analysis }
 
         // 标注成功（有任一标记且内容变化）→ 返回标注后的 analysis
         if (annotated != analysis.analysis &&
