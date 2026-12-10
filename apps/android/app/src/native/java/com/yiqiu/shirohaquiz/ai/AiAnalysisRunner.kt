@@ -151,8 +151,8 @@ object AiAnalysisRunner {
                                 }.getOrDefault(analysis.analysis)
                             }
 
-                            // 仅当标注成功（有 ** 标记）且内容变化 → 更新草稿，保持其它字段不变
-                            if (annotated != analysis.analysis && annotated.contains("**")) {
+                            // 仅当标注成功（有 **/__/~~/++ 任一标记）且内容变化 → 更新草稿，保持其它字段不变
+                            if (annotated != analysis.analysis && (annotated.contains("**") || annotated.contains("__") || annotated.contains("~~") || annotated.contains("++"))) {
                                 _state.value = AiAnalysisState.Success(
                                     questionId,
                                     analysis.copy(analysis = annotated)

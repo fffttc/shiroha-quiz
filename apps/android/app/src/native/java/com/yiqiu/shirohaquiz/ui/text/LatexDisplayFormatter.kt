@@ -527,14 +527,16 @@ object LatexDisplayFormatter {
         return rows.subList(first, last + 1).joinToString("\n")
     }
 
-    /** 渲染为 AnnotatedString：LaTeX 格式化后，仅对〔…〕与 $…$ 外的 **x** 加粗主色。 */
+    /** 渲染为 AnnotatedString：LaTeX 格式化后，对〔…〕与 $…$ 外的标记加粗三色/四色。 */
     fun formatAnnotated(text: String): AnnotatedString {
         if (!latexRenderingEnabled) return AnnotatedString(text)
-        return applyBoldHighlights(formatInternal(text))
+        return applyHighlights(formatInternal(text))
     }
 
-    private fun applyBoldHighlights(text: String): AnnotatedString {
-        if (!text.contains("**")) return AnnotatedString(text)
+    private fun applyHighlights(text: String): AnnotatedString {
+        val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
+        if (!hasMarkers) return AnnotatedString(text)
+        
         val protected = mutableListOf<IntRange>()
         var i = 0
         while (true) {
@@ -554,12 +556,31 @@ object LatexDisplayFormatter {
             protected.add(IntRange(s, e))
             i = e + 1
         }
+        
         return buildAnnotatedString {
             var cursor = 0
-            Regex("""\*\*([^\n]+?)\*\*""").findAll(text).forEach { m ->
-                if (protected.any { it.contains(m.range.first) }) return@forEach
+            // 四种标记：术语/药名 **x** (primary)、机制/靶点 __x__ (tertiary)、易混/易错 ~~x~~ (error)、书本外 ++x++ (secondary)
+            // 按出现顺序排序所有匹配，再按位置处理
+            val allMatches = mutableListOf<MatchResult>()
+            Regex("""\*\*([^\n]+?)\*\*""").findAll(text).forEach { allMatches.add(it) }
+            Regex("""__([^\n]+?)__""").findAll(text).forEach { allMatches.add(it) }
+            Regex("""~~([^\n]+?)~~""").findAll(text).forEach { allMatches.add(it) }
+            Regex("""\+\+([^\n]+?)\+\+""").findAll(text).forEach { allMatches.add(it) }
+            
+            allMatches.sortBy { it.range.first }
+            
+            for (m in allMatches) {
+                if (protected.any { it.contains(m.range.first) }) continue
                 if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
-                withStyle(SpanStyle(color = Color(0xFF6200EE), fontWeight = FontWeight.Bold)) {
+                
+                val (color, weight) = when {
+                    m.value.startsWith("**") -> Color(MaterialTheme.colorScheme.primary) to FontWeight.Bold
+                    m.value.startsWith("__") -> Color(MaterialTheme.colorScheme.tertiary) to FontWeight.Bold
+                    m.value.startsWith("~~") -> Color(MaterialTheme.colorScheme.error) to FontWeight.Bold
+                    m.value.startsWith("++") -> Color(MaterialTheme.colorScheme.secondary) to FontWeight.Bold
+                    else -> Color(MaterialTheme.colorScheme.primary) to FontWeight.Bold
+                }
+                withStyle(SpanStyle(color = color, fontWeight = weight)) {
                     append(m.groupValues[1])
                 }
                 cursor = m.range.last + 1
