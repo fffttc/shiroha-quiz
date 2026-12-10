@@ -291,10 +291,10 @@ object AiAnalysisRunner {
                 )
 
                 // 标注成功（有任一标记且内容变化）→ 更新草稿，保持其它字段不变
-                if (annotated != analysis.analysis &&
-                    (annotated.contains("**") || annotated.contains("__") ||
-                     annotated.contains("~~") || annotated.contains("++"))) {
-                    _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated)))
+                if (annotated.analysis != analysis.analysis &&
+                    (annotated.analysis.contains("**") || annotated.analysis.contains("__") ||
+                     annotated.analysis.contains("~~") || annotated.analysis.contains("++"))) {
+                    _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated.analysis)))
                 } else {
                     Log.w("AiAnalysisRunner", "annotate failed: no valid markers or content unchanged")
                 }
