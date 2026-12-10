@@ -531,13 +531,27 @@ object LatexDisplayFormatter {
     }
 
     /** 渲染为 AnnotatedString：LaTeX 格式化后，对〔…〕与 $…$ 外的标记加粗三色/四色。 */
-    @Composable
-    fun formatAnnotated(text: String, colorScheme: ColorScheme = MaterialTheme.colorScheme): AnnotatedString {
+    fun formatAnnotated(
+        text: String,
+        termColor: Color,      // **…** 术语/药名
+        mechColor: Color,      // __…__ 机制/靶点
+        mixColor: Color,       // ~~…~~ 易混易错
+        outColor: Color        // ++…++ 书本外
+    ): AnnotatedString {
         if (!latexRenderingEnabled) return AnnotatedString(text)
-        return applyHighlights(formatInternal(text), colorScheme)
+        return applyHighlights(text,
+            termColor = termColor,
+            mechColor = mechColor,
+            mixColor = mixColor,
+            outColor = outColor
+        )
     }
 
-    private fun applyHighlights(text: String, colorScheme: ColorScheme): AnnotatedString {
+    private fun applyHighlights(text: String,
+                                termColor: Color,
+                                mechColor: Color,
+                                mixColor: Color,
+                                outColor: Color): AnnotatedString {
         val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
         if (!hasMarkers) return AnnotatedString(text)
         
@@ -578,11 +592,11 @@ object LatexDisplayFormatter {
                 if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
                 
                 val (color, weight) = when {
-                    m.value.startsWith("**") -> colorScheme.primary to FontWeight.Bold
-                    m.value.startsWith("__") -> colorScheme.tertiary to FontWeight.Bold
-                    m.value.startsWith("~~") -> colorScheme.error to FontWeight.Bold
-                    m.value.startsWith("++") -> colorScheme.secondary to FontWeight.Bold
-                    else -> colorScheme.primary to FontWeight.Bold
+                    m.value.startsWith("**") -> termColor to FontWeight.Bold
+                    m.value.startsWith("__") -> mechColor to FontWeight.Bold
+                    m.value.startsWith("~~") -> mixColor to FontWeight.Bold
+                    m.value.startsWith("++") -> outColor to FontWeight.Bold
+                    else -> termColor to FontWeight.Bold
                 }
                 withStyle(SpanStyle(color = color, fontWeight = weight)) {
                     append(m.groupValues[1])

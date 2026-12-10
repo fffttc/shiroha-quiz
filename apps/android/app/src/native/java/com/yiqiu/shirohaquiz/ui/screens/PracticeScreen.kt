@@ -2014,7 +2014,13 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                 )
             }
             Text(
-                text = LatexDisplayFormatter.formatAnnotated(formatAnalysisForDisplay(result.analysis), MaterialTheme.colorScheme),
+                text = LatexDisplayFormatter.formatAnnotated(
+                    formatAnalysisForDisplay(result.analysis),
+                    MaterialTheme.colorScheme.primary,      // **…** 术语/药名
+                    MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
+                    MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
+                    MaterialTheme.colorScheme.secondary     // ++…++ 书本外
+                ).text,
                 style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
