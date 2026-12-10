@@ -99,7 +99,7 @@ object AiAnalysisRunner {
         jobs.remove(questionId)
 
         // 入队：队列满则标记失败，不静默
-        if (!queue.trySend(questionId)) {
+        if (queue.trySend(questionId) == false) {
             _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试"))
             return
         }
@@ -122,7 +122,7 @@ object AiAnalysisRunner {
     }
 
     /** 核心处理逻辑：由 worker 串行调用（suspend，等完成后再取下一个） */
-    private fun process(qid: String) {
+    private suspend fun process(qid: String) {
         val params = requestParams[qid] ?: return
         val context = params.context
         val questionId = params.questionId
@@ -169,9 +169,9 @@ object AiAnalysisRunner {
                         modelName = modelName,
                         analysis = analysis
                     )
-                    if (annotated != analysis.analysis &&
-                        (annotated.contains("**") || annotated.contains("__") ||
-                         annotated.contains("~~") || annotated.contains("++"))) {
+                    if (annotated.analysis != analysis.analysis &&
+                        (annotated.analysis.contains("**") || annotated.analysis.contains("__") ||
+                         annotated.analysis.contains("~~") || annotated.analysis.contains("++"))) {
                         _states.value = _states.value + (questionId to AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated)))
                     }
                 }
