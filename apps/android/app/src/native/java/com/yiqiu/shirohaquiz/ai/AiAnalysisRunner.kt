@@ -89,7 +89,7 @@ object AiAnalysisRunner {
         if (jobs[questionId]?.isActive == true) return
 
         // 入队：队列满则标记失败，不静默
-        if (!queue.trySend(questionId)) {
+        if (queue.trySend(questionId).not()) {
             _states.value = _states.value + (questionId to AiAnalysisState.Failed(questionId, "排队已满，请稍后再试"))
             return
         }
