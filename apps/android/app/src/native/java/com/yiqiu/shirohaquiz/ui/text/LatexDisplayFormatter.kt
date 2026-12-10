@@ -578,11 +578,11 @@ object LatexDisplayFormatter {
                 if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
                 
                 val (color, weight) = when {
-                    m.value.startsWith("**") -> Color(colorScheme.primary) to FontWeight.Bold
-                    m.value.startsWith("__") -> Color(colorScheme.tertiary) to FontWeight.Bold
-                    m.value.startsWith("~~") -> Color(colorScheme.error) to FontWeight.Bold
-                    m.value.startsWith("++") -> Color(colorScheme.secondary) to FontWeight.Bold
-                    else -> Color(colorScheme.primary) to FontWeight.Bold
+                    m.value.startsWith("**") -> colorScheme.primary to FontWeight.Bold
+                    m.value.startsWith("__") -> colorScheme.tertiary to FontWeight.Bold
+                    m.value.startsWith("~~") -> colorScheme.error to FontWeight.Bold
+                    m.value.startsWith("++") -> colorScheme.secondary to FontWeight.Bold
+                    else -> colorScheme.primary to FontWeight.Bold
                 }
                 withStyle(SpanStyle(color = color, fontWeight = weight)) {
                     append(m.groupValues[1])
