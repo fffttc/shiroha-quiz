@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ai
 
 import android.content.Context
+import android.util.Log
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
 import kotlinx.coroutines.Dispatchers
@@ -16,20 +17,21 @@ object KnowledgeRetrieval {
      * 知识库检索入口：把「题干 + 选项 + 我的作答」当查询，取回最相关的若干资料片段，
      * 交给 AI 补解析时一并参考。任何失败都静默降级为空列表，不能影响正常补解析。
      *
-     * @param topK 返回片段数上限，默认 8。同一 subject 范围内全部章节均可命中（不限当前章节）。
-     *             单段仍限 300 字，总条数不超过 topK。若命中跨章片段，至少保留 1 条。
+     * @param topK 返回片段数上限，默认 5。同一 subject 范围内全部章节均可命中（不限当前章节）。
+     *             单段仍限 200 字，总条数不超过 topK。若命中跨章片段，至少保留 1 条。
      */
     suspend fun snippets(
         context: Context,
         question: Question,
         userAnswer: List<String> = emptyList(),
-        topK: Int = 8,
+        topK: Int = 5,
         subject: String? = null,
         // 默认改用向量（语义）检索：旧的 bigram 2字匹配容易被"药物/作用"等泛词干扰，
         // 导致措辞对不上就检索不到（时好时坏）。向量检索按语义相似度排序，命中更稳。
         // 若向量接口失败（换模型/网络抖动），KnowledgeBase.search 内部会自动降级回 bigram，安全。
         useVector: Boolean = true
     ): List<String> = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
         runCatching {
         if (KnowledgeBase.totalChunks(context) == 0) return@withContext emptyList()
         val query = buildString {
@@ -64,21 +66,24 @@ object KnowledgeRetrieval {
         // 先取本章节（相关度优先），再补跨章（至少 1 条，若有候选）
         for (hit in sameChapter) {
             if (result.size >= topK + 1) break
-            result.add("${prefix(result.size, hit)}${hit.text.take(300)}")
+            result.add("${prefix(result.size, hit)}${hit.text.take(200)}")
         }
         var crossAdded = false
         for (hit in otherChapter) {
             if (result.size >= topK + 1) break
-            result.add("${prefix(result.size, hit)}${hit.text.take(300)}")
+            result.add("${prefix(result.size, hit)}${hit.text.take(200)}")
             crossAdded = true
         }
         // 若本章节已满 topK 且有跨章候选但尚未加入，替换掉最后一条本章节
         if (result.size == topK + 1 && sameChapter.size >= topK && otherChapter.isNotEmpty() && !crossAdded) {
             result.removeAt(topK)
             val h = otherChapter.first()
-            result.add("${prefix(topK, h)}${h.text.take(300)}")
+            result.add("${prefix(topK, h)}${h.text.take(200)}")
         }
-        result
+        val snippets = result
+        val dt = System.currentTimeMillis() - t0
+        Log.i("AiAnalysis", "retrieval ${dt}ms, snippets=${snippets.size}")
+        snippets
     }.getOrDefault(emptyList())
 }
 }

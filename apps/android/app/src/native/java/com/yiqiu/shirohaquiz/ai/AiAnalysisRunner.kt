@@ -74,7 +74,7 @@ object AiAnalysisRunner {
 
         currentJob = scope.launch {
             try {
-                val analysis = withTimeoutOrNull((timeoutSeconds + 30) * 1000L) {
+                val analysis = withTimeoutOrNull((timeoutSeconds + 45) * 1000L) {
                     ShirohaAiClient.analyzeSingleQuestion(
                         context = context.applicationContext,
                         apiBaseUrl = apiBaseUrl,
@@ -89,15 +89,8 @@ object AiAnalysisRunner {
                 if (analysis == null) {
                     _state.value = AiAnalysisState.Failed(questionId, "生成超时，请重试")
                 } else {
-                    val annotated = ShirohaAiClient.annotateKeyTerms(
-                    context = context.applicationContext,
-                    apiBaseUrl = apiBaseUrl,
-                    apiKey = apiKey,
-                    modelName = modelName,
-                    analysisText = analysis.analysis,
-                    timeoutSeconds = timeoutSeconds
-                )
-                _state.value = AiAnalysisState.Success(questionId, analysis.copy(analysis = annotated))
+                    // 标注改为手动触发（保存到题库时再调），此处不再自动跑 annotateKeyTerms
+                    _state.value = AiAnalysisState.Success(questionId, analysis)
                 }
             } catch (e: CancellationException) {
                 throw e

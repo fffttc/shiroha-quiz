@@ -31,7 +31,7 @@ private enum class StreamState {
     IDLE, STREAMING, JSON_BUFFERING, WAITING_DONE, DONE, ERROR, FAILED
 }
 
-private const val DEFAULT_AI_TIMEOUT_SECONDS = 240
+private const val DEFAULT_AI_TIMEOUT_SECONDS = 300
 
 /** 临时诊断：最近一次 extractJsonObjectOrNull 命中哪一级（1/2/3，null=全部失败）。 */
 private var lastExtractStep: Int? = null
@@ -680,7 +680,7 @@ object ShirohaAiClient {
         } catch (error: IllegalStateException) {
             throw error
         } catch (error: SocketTimeoutException) {
-            throw IllegalStateException("AI 生成超时（>240s），可能是网络慢或提示词过长。", error)
+            throw IllegalStateException("AI 生成超时（>300s），可能是网络慢或提示词过长。", error)
         } catch (error: UnknownHostException) {
             throw IllegalStateException("无法连接 AI 接口域名：${error.message.orEmpty()}。请检查地址或网络；HTTP 仅支持回环或内网。", error)
         } catch (error: IOException) {
