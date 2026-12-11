@@ -33,15 +33,16 @@ sealed interface AiAnalysisState {
 
 object AiAnalysisRunner {
 
-    /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
+    /** 标注专用快模型（兜底）：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
     private const val ANNOTATE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
     /** 标注超时：90 秒，给足余量避免网络抖动误判 */
     private const val ANNOTATE_TIMEOUT_SECONDS = 90
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow<AiAnalysisState>(AiAnalysisState.Idle)
-    val state: StateFlow<AiAnalysisState> = _state
+    /** 每题独立状态：key=questionId，value=该题当前状态 */
+    private val _states = MutableStateFlow<Map<String, AiAnalysisState>>(emptyMap())
+    val states: StateFlow<Map<String, AiAnalysisState>> = _states
 
     /** 互斥锁：补解析请求依次排队，不取消前一个任务 */
     private val runMutex = Mutex()
@@ -60,6 +61,7 @@ object AiAnalysisRunner {
      *   userAnswer: List<String> = emptyList(),
      *   knowledgeSnippets: List<String> = emptyList(),
      *   timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
+     *   polishModel: String = ""，若为空则回退到 ANNOTATE_MODEL
      */
     fun requestSingle(
         context: Context,
@@ -70,7 +72,8 @@ object AiAnalysisRunner {
         apiBaseUrl: String = QuizRepository.aiApiBaseUrl,
         apiKey: String = QuizRepository.aiApiKey,
         modelName: String = QuizRepository.aiModelName,
-        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
+        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds,
+        polishModel: String = ""
     ) {
         currentJob = scope.launch {
             runMutex.withLock {
@@ -127,25 +130,26 @@ object AiAnalysisRunner {
                     } else {
                         scope.launch {
                             runCatching {
-                                // 先用快模型
+                                // 使用润色模型进行标注，若未配置则回退到 ANNOTATE_MODEL
+                                val annotateModel = if (polishModel.isNotBlank()) polishModel else ANNOTATE_MODEL
                                 val annotated = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = ANNOTATE_MODEL,
+                                        modelName = annotateModel,
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
                                 }.getOrElse { e ->
-                                    // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
-                                    Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                                    // 模型失败（含 4xx/5xx/超时）→ 回退到 ANNOTATE_MODEL 重试一次
+                                    Log.d("AiAnalysisRunner", "annotate with model $annotateModel failed, fallback to ANNOTATE_MODEL: ${e.message}")
                                     runCatching {
                                         ShirohaAiClient.annotateKeyTerms(
                                             context = context.applicationContext,
                                             apiBaseUrl = apiBaseUrl,
                                             apiKey = apiKey,
-                                            modelName = modelName,
+                                            modelName = ANNOTATE_MODEL,
                                             analysisText = analysis.analysis,
                                             timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                         )
