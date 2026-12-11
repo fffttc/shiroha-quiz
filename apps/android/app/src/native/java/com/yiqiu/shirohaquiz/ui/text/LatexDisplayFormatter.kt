@@ -553,7 +553,7 @@ object LatexDisplayFormatter {
                                 mixColor: Color,
                                 outColor: Color): AnnotatedString {
         val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
-        if (!hasMarkers) return AnnotatedString(text)
+        if (!hasMarkers) return applyRuleHighlights(text, termColor, mechColor, mixColor)
         
         val protected = mutableListOf<IntRange>()
         var i = 0
@@ -606,8 +606,62 @@ object LatexDisplayFormatter {
             if (cursor < text.length) append(text.substring(cursor))
         }
     }
-}
 
-    }
+    /** 零标记时的规则着色兜底：不依赖模型，给常见关键词加颜色。 */
+    private fun applyRuleHighlights(text: String,
+                                    termColor: Color,
+                                    mechColor: Color,
+                                    mixColor: Color): AnnotatedString {
+        val protected = mutableListOf<IntRange>()
+        var i = 0
+        while (true) {
+            val s = text.indexOf('〔', i)
+            if (s < 0) break
+            val e = text.indexOf('〕', s + 1)
+            if (e < 0) break
+            protected.add(IntRange(s, e))
+            i = e + 1
+        }
+        i = 0
+        while (true) {
+            val s = text.indexOf('$', i)
+            if (s < 0) break
+            val e = text.indexOf('$', s + 1)
+            if (e < 0) break
+            protected.add(IntRange(s, e))
+            i = e + 1
+        }
+
+        val rules = listOf(
+            "μ" to mechColor, "κ" to mechColor, "δ" to mechColor,
+            "陈述错误" to mixColor, "非本题答案" to mixColor, "正确答案" to mixColor,
+            "常考" to termColor, "易错" to termColor, "口诀" to termColor, "掌握要点" to termColor
+        )
+
+        val matches = mutableListOf<Pair<IntRange, Color>>()
+        rules.forEach { (kw, color) ->
+            var idx = 0
+            while (true) {
+                val s = text.indexOf(kw, idx)
+                if (s < 0) break
+                if (!protected.any { it.contains(s) }) {
+                    matches.add(IntRange(s, s + kw.length - 1) to color)
+                }
+                idx = s + kw.length
+            }
+        }
+        matches.sortBy { it.first.first }
+
+        return buildAnnotatedString {
+            var cursor = 0
+            for ((range, color) in matches) {
+                if (range.first > cursor) append(text.substring(cursor, range.first))
+                withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold, background = color.copy(alpha = 0.13f))) {
+                    append(text.substring(range.first, range.last + 1))
+                }
+                cursor = range.last + 1
+            }
+            if (cursor < text.length) append(text.substring(cursor))
+        }
     }
 }
