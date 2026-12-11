@@ -121,8 +121,10 @@ object AiAnalysisRunner {
                     // 每题都走这个判断：文本已含四类标记任一（**/__/~~/++）→ 跳过独立标注（省时间）；
                     // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
                     val text = analysis.analysis
-                    val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
-                    if (!hasMarkers) {
+                    val types = listOf("**", "__", "~~", "++").count { text.contains(it) }
+                    if (types >= 3) {
+                        // 四类标记已足够，直接用原文
+                    } else {
                         scope.launch {
                             runCatching {
                                 // 先用快模型
@@ -149,15 +151,15 @@ object AiAnalysisRunner {
                                         )
                                     }.getOrDefault(analysis.analysis)
                                 }
-
-                                // 仅当标注成功（有 **/__/~~/++ 任一标记）且内容变化 → 更新草稿，保持其它字段不变
-                                if (annotated != analysis.analysis && (annotated.contains("**") || annotated.contains("__") || annotated.contains("~~") || annotated.contains("++"))) {
+                                val annotatedTypes = listOf("**", "__", "~~", "++").count { annotated.contains(it) }
+                                // 标注后种类数更多且内容变化 → 采用标注结果；否则保留原文
+                                if (annotatedTypes > types && annotated != analysis.analysis) {
                                     _state.value = AiAnalysisState.Success(
                                         questionId,
                                         analysis.copy(analysis = annotated)
                                     )
                                 }
-                                // 失败/无变化/无标记：静默忽略，保留原文
+                                // 失败/无变化/种类数未提升：静默忽略，保留原文
                             }
                             // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
                         }
