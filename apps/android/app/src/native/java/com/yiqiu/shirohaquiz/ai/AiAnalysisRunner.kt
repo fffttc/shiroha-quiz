@@ -159,8 +159,10 @@ object AiAnalysisRunner {
                                 val triples = items.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
                                 val marked = LatexDisplayFormatter.applyMarkers(text, triples)
                                 val markedTypes = listOf("**", "__", "~~", "++").count { marked.contains(it) }
+                                // 过滤黑名单后计数
+                                val validMarkers = listOf("**", "__", "~~", "++").count { m -> marked.contains(m) && !LatexDisplayFormatter.isBlacklisted(m) }
                                 // 标注后种类数更多且内容变化 → 采用标注结果；否则保留原文
-                                if (markedTypes > types && marked != text) {
+                                if (markedTypes > types && marked != text && validMarkers >= 3) {
                                     _state.value = AiAnalysisState.Success(
                                         questionId,
                                         analysis.copy(analysis = marked)

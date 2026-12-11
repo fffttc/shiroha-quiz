@@ -665,6 +665,22 @@ object LatexDisplayFormatter {
         }
     }
 
+        /** 黑名单：命中即跳过，不加标记。大小写与全半角都命中。 */
+    internal val BLACKLIST = setOf(
+        "正确答案", "非本题答案", "陈述错误", "掌握要点", "典型原因",
+        "漏选", "误选", "作答诊断", "逐项点评", "易混", "口诀",
+        "框架一句话", "跨章串联", "延伸", "常考常错", "选项",
+        "A", "B", "C", "D", "E"
+    )
+
+    /** 过滤黑名单、长度 <2 或 >16、单字母。 */
+    internal fun isBlacklisted(word: String): Boolean {
+        if (word.length < 2 || word.length > 16) return true
+        if (word.length == 1 && word.all { it.isLetter() }) return true
+        val normalized = word.toUpperCase()
+        return BLACKLIST.any { it.toUpperCase() == normalized }
+    }
+
     /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次。 */
     fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
         val sorted = items.sortedByDescending { it.first.length }
@@ -693,6 +709,7 @@ object LatexDisplayFormatter {
         }
 
         for ((w, category, marker) in sorted) {
+            if (isBlacklisted(w)) continue
             var count = markCount[w] ?: 0
             if (count >= 2) continue
             var searchFrom = 0
