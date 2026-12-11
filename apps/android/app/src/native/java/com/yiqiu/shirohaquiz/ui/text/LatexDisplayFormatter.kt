@@ -699,7 +699,7 @@ object LatexDisplayFormatter {
         val len = w.length
         if (len < 2 || len > 16) return false
         if (w.any { it in "()（）【】[]<>•·" }) return false
-        when (category) {
+        return when (category) {
             "term" -> {
                 val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
                 if (drugSuffixes.any { w.endsWith(it) }) return true
