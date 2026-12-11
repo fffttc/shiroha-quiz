@@ -607,3 +607,7 @@ object LatexDisplayFormatter {
         }
     }
 }
+
+    }
+    }
+}
