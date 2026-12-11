@@ -70,7 +70,8 @@ object AiAnalysisRunner {
         apiBaseUrl: String = QuizRepository.aiApiBaseUrl,
         apiKey: String = QuizRepository.aiApiKey,
         modelName: String = QuizRepository.aiModelName,
-        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
+        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds,
+        polishModel: String = ""
     ) {
         currentJob = scope.launch {
             runMutex.withLock {
@@ -131,7 +132,7 @@ object AiAnalysisRunner {
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = ANNOTATE_MODEL,
+                                        modelName = polishModel.ifBlank { ANNOTATE_MODEL },
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
