@@ -685,6 +685,13 @@ object LatexDisplayFormatter {
         "A", "B", "C", "D", "E"
     )
 
+    /** 通用词排除表：命中即不标，即使有药名后缀也不标。 */
+    internal val GENERIC_WORDS = setOf(
+        "机制", "作用", "药物", "药理", "受体", "通道", "效应", "浓度", "剂量", "时间",
+        "治疗", "应用", "用途", "特点", "性质", "分类", "代表", "典型", "常见",
+        "主要", "部分", "明显", "显著"
+    )
+
     /** 过滤黑名单、长度 <2 或 >16、单字母。 */
     internal fun isBlacklisted(word: String): Boolean {
         if (word.length < 2 || word.length > 16) return true
@@ -697,39 +704,42 @@ object LatexDisplayFormatter {
     internal fun isAcceptableTerm(w: String, category: String): Boolean {
         if (isBlacklisted(w)) return false
         val len = w.length
-        if (len < 2 || len > 16) return false
         if (w.any { it in "()（）【】[]<>•·" }) return false
+        // 通用词排除
+        if (GENERIC_WORDS.any { w.contains(it) }) return false
         return when (category) {
             "term" -> {
+                if (len < 2 || len > 8) return false
                 val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
-                if (drugSuffixes.any { w.endsWith(it) }) return true
-                if (len <= 6) return true
-                return false
+                drugSuffixes.any { w.endsWith(it) }
             }
             "mech" -> {
-                val mechMarkers = listOf("α", "β", "γ", "δ", "M", "D", "N", "H", "5-HT", "Na+", "K+", "Ca2+", "ATP", "受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
-                return mechMarkers.any { w.contains(it) }
+                if (len < 2 || len > 14) return false
+                val mechMarkers = listOf("受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动", "开放态", "失活态", "内流", "外流", "再摄取")
+                mechMarkers.any { w.contains(it) }
             }
             "mix" -> {
+                if (len > 16) return false
                 val mixMarkers = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "急救", "预防")
-                val hasMixMarker = mixMarkers.any { w.contains(it) }
                 val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
+                val mechMarkers = listOf("受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
+                val hasMix = mixMarkers.any { w.contains(it) }
                 val hasDrug = drugSuffixes.any { w.endsWith(it) }
-                val mechMarkers = listOf("α", "β", "γ", "δ", "M", "D", "N", "H", "5-HT", "Na+", "K+", "Ca2+", "ATP", "受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
                 val hasMech = mechMarkers.any { w.contains(it) }
-                return hasMixMarker && (hasDrug || hasMech)
+                hasMix && (hasDrug || hasMech)
             }
             "out" -> true
             else -> false
         }
     }
 
-    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次。 */
+    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次，每段最多标 2 处。 */
     fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
         val sorted = items.sortedByDescending { it.first.length }
         val edits = mutableListOf<Triple<Int, Int, String>>() // (pos, wordLen, replacement)
         val occupied = mutableListOf<IntRange>()
         val markCount = mutableMapOf<String, Int>()
+        val segmentMarks = mutableMapOf<Int, Int>()
 
         val protectedRanges = mutableListOf<IntRange>()
         var i = 0
@@ -751,6 +761,28 @@ object LatexDisplayFormatter {
             i = e + 1
         }
 
+        // 段落边界：以 ①②③④⑤⑥ 或换行分块
+        val boundaries = mutableListOf<Int>()
+        val segMarkers = listOf("①", "②", "③", "④", "⑤", "⑥")
+        for (m in segMarkers) {
+            var from = 0
+            while (true) {
+                val idx = text.indexOf(m, from)
+                if (idx < 0) break
+                boundaries.add(idx)
+                from = idx + 1
+            }
+        }
+        var nlFrom = 0
+        while (true) {
+            val idx = text.indexOf('\n', nlFrom)
+            if (idx < 0) break
+            boundaries.add(idx)
+            nlFrom = idx + 1
+        }
+        val sortedBounds = boundaries.sorted()
+        fun segmentFor(pos: Int): Int = sortedBounds.count { it <= pos }
+
         for ((w, category, marker) in sorted) {
             if (!isAcceptableTerm(w, category)) continue
             if (isBlacklisted(w)) continue
@@ -763,11 +795,14 @@ object LatexDisplayFormatter {
                 val range = IntRange(idx, idx + w.length - 1)
                 val inProtected = protectedRanges.any { pr -> pr.contains(idx) || pr.contains(range.last) }
                 val alreadyOccupied = occupied.any { or -> or.contains(idx) || or.contains(range.last) }
-                if (!inProtected && !alreadyOccupied) {
+                val seg = segmentFor(idx)
+                val segCur = segmentMarks[seg] ?: 0
+                if (!inProtected && !alreadyOccupied && segCur < 2) {
                     edits.add(Triple(idx, w.length, marker + w + marker))
                     occupied.add(range)
                     markCount[w] = count + 1
                     count += 1
+                    segmentMarks[seg] = segCur + 1
                     if (count >= 2) break
                 }
                 searchFrom = idx + 1
