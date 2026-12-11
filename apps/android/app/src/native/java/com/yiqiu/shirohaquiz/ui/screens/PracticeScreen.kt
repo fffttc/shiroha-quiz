@@ -3334,7 +3334,7 @@ fun PracticeScreen(
                     else -> null
                 } ?: return@collect
                 val key = QuizRepository.practiceQuestionSessionKeys
-                    .firstOrNull { it.split("#").getOrNull(1) == qid }
+                    .firstOrNull { sessionKey: String -> sessionKey.split("#").getOrNull(1) == qid }
                     ?: return@collect
                 when (s) {
                     is AiAnalysisState.Success -> {
