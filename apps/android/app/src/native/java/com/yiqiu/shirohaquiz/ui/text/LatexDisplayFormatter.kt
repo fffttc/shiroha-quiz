@@ -693,6 +693,37 @@ object LatexDisplayFormatter {
         return BLACKLIST.any { it.toUpperCase() == normalized }
     }
 
+    /** 选词模式强校验：只有通过校验的词才套标记。 */
+    internal fun isAcceptableTerm(w: String, category: String): Boolean {
+        if (isBlacklisted(w)) return false
+        val len = w.length
+        if (len < 2 || len > 16) return false
+        if (w.any { it in "()（）【】[]<>•·" }) return false
+        when (category) {
+            "term" -> {
+                val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
+                if (drugSuffixes.any { w.endsWith(it) }) return true
+                if (len <= 6) return true
+                return false
+            }
+            "mech" -> {
+                val mechMarkers = listOf("α", "β", "γ", "δ", "M", "D", "N", "H", "5-HT", "Na+", "K+", "Ca2+", "ATP", "受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
+                return mechMarkers.any { w.contains(it) }
+            }
+            "mix" -> {
+                val mixMarkers = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "急救", "预防")
+                val hasMixMarker = mixMarkers.any { w.contains(it) }
+                val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
+                val hasDrug = drugSuffixes.any { w.endsWith(it) }
+                val mechMarkers = listOf("α", "β", "γ", "δ", "M", "D", "N", "H", "5-HT", "Na+", "K+", "Ca2+", "ATP", "受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
+                val hasMech = mechMarkers.any { w.contains(it) }
+                return hasMixMarker && (hasDrug || hasMech)
+            }
+            "out" -> true
+            else -> false
+        }
+    }
+
     /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次。 */
     fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
         val sorted = items.sortedByDescending { it.first.length }
@@ -721,6 +752,7 @@ object LatexDisplayFormatter {
         }
 
         for ((w, category, marker) in sorted) {
+            if (!isAcceptableTerm(w, category)) continue
             if (isBlacklisted(w)) continue
             var count = markCount[w] ?: 0
             if (count >= 2) continue
