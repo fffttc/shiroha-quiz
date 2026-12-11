@@ -591,15 +591,27 @@ object LatexDisplayFormatter {
                 if (protected.any { it.contains(m.range.first) }) continue
                 if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
                 
-                val (color, weight) = when {
-                    m.value.startsWith("**") -> termColor to FontWeight.Bold
-                    m.value.startsWith("__") -> mechColor to FontWeight.Bold
-                    m.value.startsWith("~~") -> mixColor to FontWeight.Bold
-                    m.value.startsWith("++") -> outColor to FontWeight.Bold
-                    else -> termColor to FontWeight.Bold
-                }
-                withStyle(SpanStyle(color = color, fontWeight = weight, background = color.copy(alpha = 0.13f))) {
+                // 提取标记内的内容
+                val content = m.groupValues[1]
+                // 若命中黑名单、单字母、长度 <2 或 >16 → 剥掉标记，按普通文字输出
+                val isBlacklisted = isBlacklisted(m.groupValues[1])
+                val isSingleLetter = m.groupValues[1].length == 1 && m.groupValues[1].all { it.isLetter() }
+                val isBadLength = m.groupValues[1].length < 2 || m.groupValues[1].length > 16
+                
+                if (isBlacklisted || isSingleLetter || isBadLength) {
+                    // 剥掉标记，按普通文字输出
                     append(m.groupValues[1])
+                } else {
+                    val (color, weight) = when {
+                        m.value.startsWith("**") -> termColor to FontWeight.Bold
+                        m.value.startsWith("__") -> mechColor to FontWeight.Bold
+                        m.value.startsWith("~~") -> mixColor to FontWeight.Bold
+                        m.value.startsWith("++") -> outColor to FontWeight.Bold
+                        else -> termColor to FontWeight.Bold
+                    }
+                    withStyle(SpanStyle(color = color, fontWeight = weight, background = color.copy(alpha = 0.13f))) {
+                        append(m.groupValues[1])
+                    }
                 }
                 cursor = m.range.last + 1
             }
