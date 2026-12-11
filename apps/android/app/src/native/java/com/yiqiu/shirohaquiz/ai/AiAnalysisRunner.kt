@@ -70,7 +70,8 @@ object AiAnalysisRunner {
         apiBaseUrl: String = QuizRepository.aiApiBaseUrl,
         apiKey: String = QuizRepository.aiApiKey,
         modelName: String = QuizRepository.aiModelName,
-        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds
+        timeoutSeconds: Int = QuizRepository.aiTimeoutSeconds,
+        polishModel: String = ""
     ) {
         currentJob = scope.launch {
             runMutex.withLock {
@@ -128,12 +129,13 @@ object AiAnalysisRunner {
                         scope.launch {
                             runCatching {
                                 // 先用快模型
+                                val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
                                 val annotated = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = ANNOTATE_MODEL,
+                                        modelName = annotateModel,
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )

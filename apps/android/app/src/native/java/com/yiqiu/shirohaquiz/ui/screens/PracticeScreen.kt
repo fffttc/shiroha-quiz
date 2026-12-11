@@ -3406,7 +3406,8 @@ fun PracticeScreen(
                             apiBaseUrl = QuizRepository.aiApiBaseUrl,
                             apiKey = QuizRepository.aiApiKey,
                             modelName = QuizRepository.aiModelName,
-                            timeoutSeconds = QuizRepository.aiTimeoutSeconds
+                            timeoutSeconds = QuizRepository.aiTimeoutSeconds,
+                            polishModel = QuizRepository.aiPolishModel
                         )
                     } finally {
                         updateSingleQuestionAiSessionByKey(capturedKey) { state ->
