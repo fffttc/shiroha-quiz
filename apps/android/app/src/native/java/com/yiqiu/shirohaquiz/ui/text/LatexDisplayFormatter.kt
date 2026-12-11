@@ -665,11 +665,12 @@ object LatexDisplayFormatter {
         }
     }
 
-    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词只标一次。 */
+    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次。 */
     fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
         val sorted = items.sortedByDescending { it.first.length }
         val edits = mutableListOf<Triple<Int, Int, String>>() // (pos, wordLen, replacement)
         val occupied = mutableListOf<IntRange>()
+        val markCount = mutableMapOf<String, Int>()
 
         val protectedRanges = mutableListOf<IntRange>()
         var i = 0
@@ -692,6 +693,8 @@ object LatexDisplayFormatter {
         }
 
         for ((w, category, marker) in sorted) {
+            var count = markCount[w] ?: 0
+            if (count >= 2) continue
             var searchFrom = 0
             while (true) {
                 val idx = text.indexOf(w, searchFrom)
@@ -702,7 +705,9 @@ object LatexDisplayFormatter {
                 if (!inProtected && !alreadyOccupied) {
                     edits.add(Triple(idx, w.length, marker + w + marker))
                     occupied.add(range)
-                    break
+                    markCount[w] = count + 1
+                    count += 1
+                    if (count >= 2) break
                 }
                 searchFrom = idx + 1
             }

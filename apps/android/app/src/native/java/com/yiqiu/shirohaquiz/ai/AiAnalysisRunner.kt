@@ -124,8 +124,9 @@ object AiAnalysisRunner {
                     // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
                     val text = analysis.analysis
                     val types = listOf("**", "__", "~~", "++").count { text.contains(it) }
-                    if (types >= 3) {
-                        // 四类标记已足够，直接用原文
+                    val totalMarkers = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+                    if (types >= 3 && totalMarkers >= 8) {
+                        // 四类标记且数量已足够，直接用原文
                     } else {
                         scope.launch {
                             runCatching {
