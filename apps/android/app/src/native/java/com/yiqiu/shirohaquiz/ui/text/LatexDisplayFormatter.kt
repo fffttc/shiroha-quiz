@@ -664,4 +664,54 @@ object LatexDisplayFormatter {
             if (cursor < text.length) append(text.substring(cursor))
         }
     }
+
+    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词只标一次。 */
+    fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
+        val sorted = items.sortedByDescending { it.first.length }
+        val edits = mutableListOf<Triple<Int, Int, String>>() // (pos, wordLen, replacement)
+        val occupied = mutableListOf<IntRange>()
+
+        val protectedRanges = mutableListOf<IntRange>()
+        var i = 0
+        while (true) {
+            val s = text.indexOf('〔', i)
+            if (s < 0) break
+            val e = text.indexOf('〕', s + 1)
+            if (e < 0) break
+            protectedRanges.add(IntRange(s, e))
+            i = e + 1
+        }
+        i = 0
+        while (true) {
+            val s = text.indexOf('$', i)
+            if (s < 0) break
+            val e = text.indexOf('$', s + 1)
+            if (e < 0) break
+            protectedRanges.add(IntRange(s, e))
+            i = e + 1
+        }
+
+        for ((w, category, marker) in sorted) {
+            var searchFrom = 0
+            while (true) {
+                val idx = text.indexOf(w, searchFrom)
+                if (idx < 0) break
+                val range = IntRange(idx, idx + w.length - 1)
+                val inProtected = protectedRanges.any { pr -> pr.contains(idx) || pr.contains(range.last) }
+                val alreadyOccupied = occupied.any { or -> or.contains(idx) || or.contains(range.last) }
+                if (!inProtected && !alreadyOccupied) {
+                    edits.add(Triple(idx, w.length, marker + w + marker))
+                    occupied.add(range)
+                    break
+                }
+                searchFrom = idx + 1
+            }
+        }
+
+        var result = text
+        for ((pos, wlen, replacement) in edits.sortedByDescending { it.first }) {
+            result = result.substring(0, pos) + replacement + result.substring(pos + wlen)
+        }
+        return result
+    }
 }

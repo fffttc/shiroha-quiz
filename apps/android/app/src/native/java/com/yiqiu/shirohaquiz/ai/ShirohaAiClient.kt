@@ -570,8 +570,8 @@ object ShirohaAiClient {
     }
 
     /**
-     * 解析标注：给解析文本加重点词标记，其余一字不改。
-     * 失败直接返回原文，不抛异常。
+     * 解析标注：从解析文本中挑出重点词，按类别输出 JSON 数组，失败返回空列表。
+     * 每项：{"w":"原文逐字片段","c":"类别(term/mech/mix/out)"}
      */
     fun annotateKeyTerms(
         context: Context,
@@ -580,23 +580,17 @@ object ShirohaAiClient {
         modelName: String,
         analysisText: String,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-    ): String {
+    ): List<Pair<String, String>> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val system = """
-        你是解析标注助手，只做一件事：给解析文本加重点词标记，其余一字不改。
-        用四种标记分类（每类至少 1 处，全文合计 6–12 处）：
-        1. **术语/药名** —— 如 **某类药物名**
-        2. __机制/靶点__ —— 如 __某受体名__、__某酶名__
-        3. ~~易混易错~~ —— 如 ~~某易混判断词~~
-        4. ++书本外补充++ —— 仅当该内容在知识库片段里确实查不到时
-        硬性要求：
-        1. 只标 6–12 处，宁少勿多；不要整句加粗，不要连续加粗多处。
-        2. 禁止在〔…〕括号内、$…$ 公式内加标记；只标词或短语，不许整句加粗。
-        3. 不增删任何文字、不改标点、不换行、不解释、不加前言后语。
-        4. 只输出处理后的全文。
+        你是解析标注助手。请从给定的解析文本中挑出最该记住的重点词，按类别输出 JSON 数组，不要输出任何解释。
+        每项格式：{"w":"原文中逐字出现的词或短语","c":"类别"}
+        类别只能是：term（术语/药名）、mech（机制/靶点/作用环节）、mix（易混易错/判断词）、out（书本外补充：仅当该内容在知识库片段里查不到）
+        要求：共 8–12 项；term/mech/mix 三类各至少 2 项；out 可 0–2 项；w 必须是解析原文里逐字存在的片段（2–12 字），不要改写；不要选〔…〕括号内的文字。
+        只输出 JSON 数组。
         """.trimIndent()
         return runCatching {
-            requestChatCompletion(
+            val raw = requestChatCompletion(
                 apiBaseUrl = apiBaseUrl,
                 apiKey = apiKey,
                 modelName = modelName,
@@ -605,7 +599,13 @@ object ShirohaAiClient {
                 timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
                 maxTokens = 800
             ).trim()
-        }.getOrDefault(analysisText)
+            val clean = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+            val arr = JSONArray(clean)
+            (0 until arr.length()).map { i ->
+                val obj = arr.getJSONObject(i)
+                Pair(obj.getString("w"), obj.getString("c"))
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun requestChatCompletion(

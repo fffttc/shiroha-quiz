@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.yiqiu.shirohaquiz.importer.model.Question
 import com.yiqiu.shirohaquiz.state.QuizRepository
+import com.yiqiu.shirohaquiz.ui.text.LatexDisplayFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,7 +131,7 @@ object AiAnalysisRunner {
                             runCatching {
                                 // 先用快模型
                                 val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
-                                val annotated = runCatching {
+                                val items = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
@@ -151,14 +152,17 @@ object AiAnalysisRunner {
                                             analysisText = analysis.analysis,
                                             timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                         )
-                                    }.getOrDefault(analysis.analysis)
+                                    }.getOrDefault(emptyList())
                                 }
-                                val annotatedTypes = listOf("**", "__", "~~", "++").count { annotated.contains(it) }
+                                val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
+                                val triples = items.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
+                                val marked = LatexDisplayFormatter.applyMarkers(text, triples)
+                                val markedTypes = listOf("**", "__", "~~", "++").count { marked.contains(it) }
                                 // 标注后种类数更多且内容变化 → 采用标注结果；否则保留原文
-                                if (annotatedTypes > types && annotated != analysis.analysis) {
+                                if (markedTypes > types && marked != text) {
                                     _state.value = AiAnalysisState.Success(
                                         questionId,
-                                        analysis.copy(analysis = annotated)
+                                        analysis.copy(analysis = marked)
                                     )
                                 }
                                 // 失败/无变化/种类数未提升：静默忽略，保留原文
