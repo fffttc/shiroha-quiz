@@ -1994,13 +1994,14 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis, questio
             ) {
                 val subject = question.subject ?: ""
                 val category = question.category ?: ""
-                val isPharmacology = when {
-                    subject.contains("药理") || subject.contains("药") -> true
-                    category.contains("药理") || category.contains("药") -> true
-                    else -> false
+                val bankName = QuizRepository.activeBank()?.name ?: ""
+                val sourceText = listOf(subject, category, bankName).filter { it.isNotBlank() }.joinToString(" ")
+                val (legendTerm, legendMech) = when {
+                    sourceText.contains("药理") || sourceText.contains("药") -> "术语/药名" to "机制/靶点"
+                    sourceText.contains("有机") -> "术语/化合物" to "机理/条件"
+                    sourceText.contains("分析") -> "术语/化合物" to "方法/条件"
+                    else -> "术语" to "机理"
                 }
-                val legendTerm = if (isPharmacology) "术语/药名" else "术语/化合物"
-                val legendMech = if (isPharmacology) "机制/靶点" else "机理/条件"
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFF1976D2)))
                 Text(text = legendTerm, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
