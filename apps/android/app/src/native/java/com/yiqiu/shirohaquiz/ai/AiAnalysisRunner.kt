@@ -156,10 +156,30 @@ object AiAnalysisRunner {
                                 val triples = modelItems.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
                                 var marked = LatexDisplayFormatter.applyMarkers(text, triples)
 
-                                // 2) 规则补标：若模型补标后总标记数仍 < 16，用规则补标凑到 ≥16
+                                // 3) 不足则二次标注：总标记 < 15 再跑一次，取并集
                                 var curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
-                                if (curTotal < 16) {
-                                    marked = ruleBasedMarkup(marked, 16)
+                                if (curTotal < 15) {
+                                    val items2 = runCatching {
+                                        ShirohaAiClient.annotateKeyTerms(
+                                            context = context.applicationContext,
+                                            apiBaseUrl = apiBaseUrl,
+                                            apiKey = apiKey,
+                                            modelName = modelName,
+                                            analysisText = text,
+                                            timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                        )
+                                    }.getOrDefault(emptyList())
+                                    val triples2 = items2.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
+                                    val marked2 = LatexDisplayFormatter.applyMarkers(text, triples2)
+                                    // 合并：对 marked2 中的标记，若 marked 中未标记则加上
+                                    val merged = mergeMarks(marked, marked2)
+                                    marked = merged
+                                    curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
+                                }
+
+                                // 规则补标：仍 < 15 则规则补标
+                                if (curTotal < 15) {
+                                    marked = ruleBasedMarkup(marked, 15)
                                 }
 
                                 // 过滤黑名单后计数
@@ -260,6 +280,29 @@ object AiAnalysisRunner {
             }
         }
         return marked
+    }
+
+    /**
+     * 合并两次标注结果：以 original 为底，把 marked2 中有、original 中无的标记补上
+     */
+    private fun mergeMarks(original: String, marked2: String): String {
+        val markers = listOf("**", "__", "~~", "++")
+        var merged = original
+        for (m in markers) {
+            val pattern = Regex("${Regex.escape(m)}([^${m}]+?)${Regex.escape(m)}")
+            val matches2 = pattern.findAll(marked2).map { it.groupValues[1] }.toSet()
+            val matches1 = pattern.findAll(original).map { it.groupValues[1] }.toSet()
+            val toAdd = matches2 - matches1
+            for (w in toAdd) {
+                if (original.contains(m + w + m)) continue
+                // 在第一次出现处插入标记
+                val idx = original.indexOf(w)
+                if (idx >= 0) {
+                    merged = merged.substring(0, idx) + m + w + m + merged.substring(idx + w.length)
+                }
+            }
+        }
+        return merged
     }
 
     /**

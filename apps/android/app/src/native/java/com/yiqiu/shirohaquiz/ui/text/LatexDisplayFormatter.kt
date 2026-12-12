@@ -686,51 +686,12 @@ object LatexDisplayFormatter {
     )
 
     /** 通用词排除表：命中即不标，即使有药名后缀也不标。 */
-    internal val GENERIC_WORDS = setOf(
-        "机制", "作用", "药物", "药理", "受体", "通道", "效应", "浓度", "剂量", "时间",
-        "治疗", "应用", "用途", "特点", "性质", "分类", "代表", "典型", "常见",
-        "主要", "部分", "明显", "显著"
-    )
-
-    /** 过滤黑名单、长度 <2 或 >16、单字母。 */
+/** 过滤黑名单、长度 <2 或 >16、单字母。 */
     internal fun isBlacklisted(word: String): Boolean {
         if (word.length < 2 || word.length > 16) return true
         if (word.length == 1 && word.all { it.isLetter() }) return true
         val normalized = word.toUpperCase()
         return BLACKLIST.any { it.toUpperCase() == normalized }
-    }
-
-    /** 选词模式强校验：只有通过校验的词才套标记。 */
-    internal fun isAcceptableTerm(w: String, category: String): Boolean {
-        if (isBlacklisted(w)) return false
-        val len = w.length
-        if (w.any { it in "()（）【】[]<>•·" }) return false
-        // 通用词排除
-        if (GENERIC_WORDS.any { w.contains(it) }) return false
-        return when (category) {
-            "term" -> {
-                if (len < 2 || len > 8) return false
-                val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
-                drugSuffixes.any { w.endsWith(it) }
-            }
-            "mech" -> {
-                if (len < 2 || len > 14) return false
-                val mechMarkers = listOf("受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动", "开放态", "失活态", "内流", "外流", "再摄取")
-                mechMarkers.any { w.contains(it) }
-            }
-            "mix" -> {
-                if (len > 16) return false
-                val mixMarkers = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "急救", "预防")
-                val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "酯", "醚", "苷", "碱", "酸", "芬", "定", "平", "烷", "烯", "唑", "他汀", "肝素", "胰岛素")
-                val mechMarkers = listOf("受体", "通道", "酶", "极化", "不应期", "传导", "阻滞", "激动")
-                val hasMix = mixMarkers.any { w.contains(it) }
-                val hasDrug = drugSuffixes.any { w.endsWith(it) }
-                val hasMech = mechMarkers.any { w.contains(it) }
-                hasMix && (hasDrug || hasMech)
-            }
-            "out" -> true
-            else -> false
-        }
     }
 
     /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次，每段最多标 4 处。 */
@@ -784,7 +745,6 @@ object LatexDisplayFormatter {
         fun segmentFor(pos: Int): Int = sortedBounds.count { it <= pos }
 
         for ((w, category, marker) in sorted) {
-            if (!isAcceptableTerm(w, category)) continue
             if (isBlacklisted(w)) continue
             var count = markCount[w] ?: 0
             if (count >= 2) continue
