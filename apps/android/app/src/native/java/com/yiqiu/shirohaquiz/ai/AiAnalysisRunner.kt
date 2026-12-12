@@ -202,8 +202,8 @@ object AiAnalysisRunner {
      * 用 applyMarkers 同一套规则上色，保证与模型标的一致。
      */
     private fun ruleBasedMarkup(text: String, targetTotal: Int): String {
-        var curTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-        if (curTotal >= targetTotal) return text
+        var addedTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+        if (addedTotal >= targetTotal) return text
 
         // 候选词表（按优先级）
         val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "唑", "他汀", "肝素", "呋塞米")
@@ -243,10 +243,10 @@ object AiAnalysisRunner {
         val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
         var marked = text
         // 如果已达标直接返回
-        if (curTotal >= targetTotal) return marked
+        if (addedTotal >= targetTotal) return marked
 
         for ((w, cat) in uniqueCandidates) {
-            if (curTotal >= targetTotal) break
+            if (addedTotal >= targetTotal) break
             val marker = when (cat) {
                 "**" -> "**"
                 "__" -> "__"
@@ -255,8 +255,8 @@ object AiAnalysisRunner {
             }
             val triple = Triple(w, if (marker == "**") "term" else if (marker == "__") "mech" else "mix", marker)
             val newTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
-            if (newTotal > curTotal) {
-                curTotal = newTotal
+            if (newTotal > addedTotal) {
+                addedTotal = newTotal
             }
         }
         return marked
