@@ -840,7 +840,7 @@ object LatexDisplayFormatter {
         val segMarks = mutableMapOf<Int, Int>()
         for ((re, mk) in rules) {
             var sf = 0
-            while (true) { val m = re.find(sf, text) ?: break; val r = IntRange(m.range.first, m.range.last); val inP = prot.any { pr -> pr.contains(r.first) || pr.contains(r.last) }; val occ = occupied.any { or -> or.contains(r.first) || or.contains(r.last) }; val s = seg(r.first); val sc = segMarks[s] ?: 0; if (!inP && !occ && sc < 6) { edits.add(Triple(r.first, r.length, mk)); occupied.add(r); segMarks[s] = sc + 1 }; sf = m.range.last + 1 }
+            while (true) { val m = re.find(text, sf) ?: break; val r = IntRange(m.range.first, m.range.last); val inP = prot.any { pr -> pr.contains(r.first) || pr.contains(r.last) }; val occ = occupied.any { or -> or.contains(r.first) || or.contains(r.last) }; val s = seg(r.first); val sc = segMarks[s] ?: 0; if (!inP && !occ && sc < 6) { edits.add(Triple(r.first, r.length, mk)); occupied.add(r); segMarks[s] = sc + 1 }; sf = m.range.last + 1 }
         }
         var result = text
         for ((pos, wlen, replacement) in edits.sortedByDescending { it.first }) { result = result.substring(0, pos) + replacement + result.substring(pos + wlen) }
