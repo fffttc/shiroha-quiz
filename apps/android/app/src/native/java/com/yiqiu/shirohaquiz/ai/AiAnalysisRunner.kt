@@ -242,8 +242,6 @@ object AiAnalysisRunner {
         // 用 applyMarkers 同规则上色
         val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
         var marked = text
-        var curTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-
         // 如果已达标直接返回
         if (curTotal >= targetTotal) return marked
 
@@ -256,7 +254,6 @@ object AiAnalysisRunner {
                 else -> "**"
             }
             val triple = Triple(w, if (marker == "**") "term" else if (marker == "__") "mech" else "mix", marker)
-            marked = LatexDisplayFormatter.applyMarkers(marked, listOf(triple))
             val newTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
             if (newTotal > curTotal) {
                 curTotal = newTotal
