@@ -1092,7 +1092,7 @@ object ShirohaAiClient {
             analysisText = analysisText + "（本次未引用知识库）"
         }
         if (!analysisText.contains("口诀：")) {
-            analysisText = analysisText + "\n口诀：（略）"
+            // 口诀由模型按提示词决定，不再在此处硬拼占位
         }
         return AiSingleQuestionAnalysis(
             questionId = root.optString("questionId", fallbackQuestionId).ifBlank { fallbackQuestionId },

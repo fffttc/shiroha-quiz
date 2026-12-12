@@ -2079,7 +2079,7 @@ private fun aiConfidenceLabel(confidence: String): String {
 
 private fun formatAnalysisForDisplay(analysis: String): String {
     return analysis.trim()
-        .replace(Regex("\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "
+        .replace(Regex("\\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "
 ")
         .replace(Regex("
 {3,}"), "
