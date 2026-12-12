@@ -244,6 +244,9 @@ object AiAnalysisRunner {
         var marked = text
         var curTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
 
+        // 如果已达标直接返回
+        if (curTotal >= targetTotal) return marked
+
         for ((w, cat) in uniqueCandidates) {
             if (curTotal >= targetTotal) break
             val marker = when (cat) {
