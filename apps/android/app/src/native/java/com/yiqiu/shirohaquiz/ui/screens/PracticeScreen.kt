@@ -1991,11 +1991,13 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val subject = question.subject ?: ""
+                val isPharmacology = subject.contains("药理")
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFF1976D2)))
-                Text(text = "术语/药名", style = MaterialTheme.typography.bodySmall,
+                Text(text = if (isPharmacology) "术语/药名" else "术语/化合物", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFF7B1FA2)))
-                Text(text = "机制/靶点", style = MaterialTheme.typography.bodySmall,
+                Text(text = if (isPharmacology) "机制/靶点" else "机理/条件", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFFD32F2F)))
                 Text(text = "易混易错", style = MaterialTheme.typography.bodySmall,
@@ -2077,11 +2079,17 @@ private fun aiConfidenceLabel(confidence: String): String {
 
 private fun formatAnalysisForDisplay(analysis: String): String {
     return analysis.trim()
-        .replace(Regex("\\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "\n")
-        .replace(Regex("\n{3,}"), "\n\n")
-        .trim()
-}
+        .replace(Regex("\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "
+")
+        .replace(Regex("
+{3,}"), "
 
+")
+        .replace(Regex("(?m)^口诀：(略|无|略|同上).*$"), "")
+        .replace(Regex("(?m)^口诀：(略|无|略|同上).*
+?"), "")
+        .trim()
+    }
 private data class PracticeDisplayOption(
     val displayKey: String,
     val originalKey: String,
