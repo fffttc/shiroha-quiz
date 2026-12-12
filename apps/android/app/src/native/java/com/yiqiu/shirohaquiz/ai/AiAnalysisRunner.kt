@@ -154,8 +154,8 @@ object AiAnalysisRunner {
                                 }
                                 val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
                                 val triples = modelItems.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
-                                val (ruleText, ruleOccupied) = LatexDisplayFormatter.ruleBasedMarkers(text)
-                                var marked = LatexDisplayFormatter.applyMarkers(ruleText, triples, ruleOccupied)
+                                val ruleText = LatexDisplayFormatter.ruleBasedMarkers(text)
+                                var marked = LatexDisplayFormatter.applyMarkers(ruleText, triples)
 
                                 // 2) 规则补标：若模型补标后总标记数仍 < 16，用规则补标凑到 ≥16
                                 var curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
