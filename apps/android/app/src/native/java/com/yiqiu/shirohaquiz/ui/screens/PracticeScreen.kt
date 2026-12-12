@@ -1993,12 +1993,19 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis, questio
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val subject = question.subject ?: ""
-                val isPharmacology = subject.contains("药理")
+                val category = question.category ?: ""
+                val isPharmacology = when {
+                    subject.contains("药理") || subject.contains("药") -> true
+                    category.contains("药理") || category.contains("药") -> true
+                    else -> false
+                }
+                val legendTerm = if (isPharmacology) "术语/药名" else "术语/化合物"
+                val legendMech = if (isPharmacology) "机制/靶点" else "机理/条件"
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFF1976D2)))
-                Text(text = if (isPharmacology) "术语/药名" else "术语/化合物", style = MaterialTheme.typography.bodySmall,
+                Text(text = legendTerm, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFF7B1FA2)))
-                Text(text = if (isPharmacology) "机制/靶点" else "机理/条件", style = MaterialTheme.typography.bodySmall,
+                Text(text = legendMech, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Box(modifier = Modifier.size(10.dp).background(Color(0xFFD32F2F)))
                 Text(text = "易混易错", style = MaterialTheme.typography.bodySmall,
@@ -2081,6 +2088,11 @@ private fun aiConfidenceLabel(confidence: String): String {
 /** 强制解析文本按 ①-⑥ 分段，避免模型把 5 段压成一大段。 */
 private fun ensureParagraphBreaks(text: String): String {
     return text
+        // 删除敷衍句（整句/整行清理，不留空话）
+        .replace(Regex("""[^。；\n]*知识库未检索到[^。；\n]*[。；]?"""), "")
+        .replace(Regex("""[^。；\n]*片段未覆盖[^。；\n]*[。；]?"""), "")
+        .replace(Regex("""[^。；\n]*未检索到其它章节[^。；\n]*[。；]?"""), "")
+        .replace(Regex("""[^。；\n]*本次未引用知识库[^。；\n]*[。；]?"""), "")
         .replace(Regex("(?m)^(?=[①②③④⑤⑥])"), "\n\n")
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()

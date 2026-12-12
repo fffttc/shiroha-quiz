@@ -120,10 +120,10 @@ object AiAnalysisRunner {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 
-                    // 标注密度判定：总标记数（四类之和）≥16 即视为已足够，跳过补标；否则走模型补标 + 规则补标
+                    // 标注密度判定：总标记数（四类之和）≥20 即视为已足够，跳过补标；否则走模型补标 + 规则补标
                     val text = analysis.analysis
                     val totalMarkers = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-                    if (totalMarkers >= 16) {
+                    if (totalMarkers >= 20) {
                         // 已达标，直接用原文
                     } else {
                         scope.launch {
@@ -208,7 +208,7 @@ object AiAnalysisRunner {
         // 候选词表（按优先级）
         val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "唑", "他汀", "肝素", "呋塞米")
         val receptorIons = listOf("α", "β", "M", "D2", "NCC", "NCC2", "Na+", "K+", "Ca2+", "Cl-", "ENaC", "ATP 酶")
-        val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反")
+        val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "早期", "长期")
 
         val candidates = mutableListOf<Pair<String, String>>() // (word, marker)
 

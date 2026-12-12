@@ -797,7 +797,7 @@ object LatexDisplayFormatter {
                 val alreadyOccupied = occupied.any { or -> or.contains(idx) || or.contains(range.last) }
                 val seg = segmentFor(idx)
                 val segCur = segmentMarks[seg] ?: 0
-                if (!inProtected && !alreadyOccupied && segCur < 4) {
+                if (!inProtected && !alreadyOccupied && segCur < 5) {
                     edits.add(Triple(idx, w.length, marker + w + marker))
                     occupied.add(range)
                     markCount[w] = count + 1
