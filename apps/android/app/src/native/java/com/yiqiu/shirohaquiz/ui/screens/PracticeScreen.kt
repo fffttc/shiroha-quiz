@@ -1816,6 +1816,7 @@ private data class SingleQuestionAiSessionState(
 private fun SingleQuestionAiAnalysisPanel(
     session: SingleQuestionAiSessionState,
     currentBankAnalysis: String,
+    question: Question,
     onAnalyze: () -> Unit,
     onToggleFollowUp: () -> Unit,
     onFollowUpTextChange: (String) -> Unit,
@@ -2077,18 +2078,13 @@ private fun aiConfidenceLabel(confidence: String): String {
     }
 }
 
-private fun formatAnalysisForDisplay(analysis: String): String {
-    return analysis.trim()
-        .replace(Regex("\\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "
-")
-        .replace(Regex("
-{3,}"), "
-
-")
-        .replace(Regex("(?m)^口诀：(略|无|略|同上).*$"), "")
-        .replace(Regex("(?m)^口诀：(略|无|略|同上).*
-?"), "")
-        .trim()
+    private fun formatAnalysisForDisplay(analysis: String): String {
+        return analysis.trim()
+            .replace(Regex("\\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "\n")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .replace(Regex("(?m)^口诀：(略|无|那些那些那些同上).*$"), "")
+            .replace(Regex("(?m)^口诀：(略|无|那些那些那些同上).*\n?"), "")
+            .trim()
     }
 private data class PracticeDisplayOption(
     val displayKey: String,
@@ -4054,6 +4050,7 @@ fun PracticeScreen(
                     SingleQuestionAiAnalysisPanel(
                         session = singleQuestionAiSession,
                         currentBankAnalysis = practiceAnalysisForDisplay(question.analysis, displayOptions),
+                        question = question,
                         onAnalyze = {
                             if (singleQuestionAiSession.analysis != null || singleQuestionAiSession.messages.isNotEmpty()) {
                                 showSingleQuestionAiReanalyzeConfirm = true

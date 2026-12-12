@@ -733,7 +733,7 @@ object LatexDisplayFormatter {
         }
     }
 
-    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次，每段最多标 2 处。 */
+    /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次，每段最多标 4 处。 */
     fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
         val sorted = items.sortedByDescending { it.first.length }
         val edits = mutableListOf<Triple<Int, Int, String>>() // (pos, wordLen, replacement)
@@ -797,7 +797,7 @@ object LatexDisplayFormatter {
                 val alreadyOccupied = occupied.any { or -> or.contains(idx) || or.contains(range.last) }
                 val seg = segmentFor(idx)
                 val segCur = segmentMarks[seg] ?: 0
-                if (!inProtected && !alreadyOccupied && segCur < 2) {
+                if (!inProtected && !alreadyOccupied && segCur < 4) {
                     edits.add(Triple(idx, w.length, marker + w + marker))
                     occupied.add(range)
                     markCount[w] = count + 1

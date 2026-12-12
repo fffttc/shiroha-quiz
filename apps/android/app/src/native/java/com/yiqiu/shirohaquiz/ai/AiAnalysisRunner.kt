@@ -120,29 +120,26 @@ object AiAnalysisRunner {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 
-                    // 每题都走这个判断：文本已含四类标记任一（**/__/~~/++）→ 跳过独立标注（省时间）；
-                    // 否则 → 调 annotateKeyTerms 补标（失败静默，保留原文）
+                    // 标注密度判定：总标记数（四类之和）≥16 即视为已足够，跳过补标；否则走模型补标 + 规则补标
                     val text = analysis.analysis
-                    val types = listOf("**", "__", "~~", "++").count { text.contains(it) }
                     val totalMarkers = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-                    if (types >= 3 && totalMarkers >= 8) {
-                        // 四类标记且数量已足够，直接用原文
+                    if (totalMarkers >= 16) {
+                        // 已达标，直接用原文
                     } else {
                         scope.launch {
                             runCatching {
-                                // 先用快模型
+                                // 1) 模型补标
                                 val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
-                                val items = runCatching {
+                                val modelItems = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = annotateModel,
+                                        modelName = polishModel.ifBlank { ANNOTATE_MODEL },
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
                                 }.getOrElse { e ->
-                                    // 快模型失败（含 4xx/5xx/超时）→ 回退用户模型重试一次
                                     Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
                                     runCatching {
                                         ShirohaAiClient.annotateKeyTerms(
@@ -156,19 +153,25 @@ object AiAnalysisRunner {
                                     }.getOrDefault(emptyList())
                                 }
                                 val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
-                                val triples = items.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
-                                val marked = LatexDisplayFormatter.applyMarkers(text, triples)
-                                val markedTypes = listOf("**", "__", "~~", "++").count { marked.contains(it) }
+                                val triples = modelItems.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
+                                var marked = LatexDisplayFormatter.applyMarkers(text, triples)
+
+                                // 2) 规则补标：若模型补标后总标记数仍 < 16，用规则补标凑到 ≥16
+                                var curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
+                                if (curTotal < 16) {
+                                    marked = ruleBasedMarkup(marked, 16)
+                                }
+
                                 // 过滤黑名单后计数
                                 val validMarkers = listOf("**", "__", "~~", "++").count { m -> marked.contains(m) && !LatexDisplayFormatter.isBlacklisted(m) }
-                                // 标注后种类数更多且内容变化 → 采用标注结果；否则保留原文
-                                if (markedTypes > types && marked != text && validMarkers >= 3) {
+                                // 标注后内容变化且有效标记≥3 → 采用标注结果；否则保留原文
+                                if (marked != text && validMarkers >= 3) {
                                     _state.value = AiAnalysisState.Success(
                                         questionId,
                                         analysis.copy(analysis = marked)
                                     )
                                 }
-                                // 失败/无变化/种类数未提升：静默忽略，保留原文
+                                // 失败/无变化/有效标记<3：静默忽略，保留原文
                             }
                             // 外层 runCatching 彻底吞掉任何异常，绝不触碰 _state、不写错误日志
                         }
@@ -187,6 +190,76 @@ object AiAnalysisRunner {
             }
             }
         }
+    }
+
+    /**
+     * 规则补标：从解析正文里按规则抽候选补标，直到总标记数 ≥ targetTotal
+     * 规则：
+     * ① 药名（常见后缀：地平/洛尔/卡因/霉素/西林/沙坦/普利/嗪/醇/胺/酮/唑/他汀/肝素/呋塞米）
+     * ② 受体/离子（α/β/M/D2/NCC/NCC2/Na+/K+/Ca2+/Cl-/ENaC/ATP 酶）
+     * ③ 对比词（首选/禁用/不宜/优于/不可/区别/相反）
+     * 已在标记内的跳过；按出现顺序补到总数 ≥ targetTotal 为止；
+     * 用 applyMarkers 同一套规则上色，保证与模型标的一致。
+     */
+    private fun ruleBasedMarkup(text: String, targetTotal: Int): String {
+        var curTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+        if (curTotal >= targetTotal) return text
+
+        // 候选词表（按优先级）
+        val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "唑", "他汀", "肝素", "呋塞米")
+        val receptorIons = listOf("α", "β", "M", "D2", "NCC", "NCC2", "Na+", "K+", "Ca2+", "Cl-", "ENaC", "ATP 酶")
+        val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反")
+
+        val candidates = mutableListOf<Pair<String, String>>() // (word, marker)
+
+        // 1) 药名后缀匹配
+        for (suffix in drugSuffixes) {
+            val pattern = Regex(".{1,10}" + Regex.escape(suffix))
+            pattern.findAll(text).forEach { m ->
+                val w = m.value
+                if (w.length >= 2 && w.length <= 16) {
+                    candidates.add(w to "**")
+                }
+            }
+        }
+        // 2) 受体/离子
+        for (ri in receptorIons) {
+            if (text.contains(ri)) {
+                candidates.add(ri to "__")
+            }
+        }
+        // 3) 对比词
+        for (cw in compareWords) {
+            if (text.contains(cw)) {
+                candidates.add(cw to "~~")
+            }
+        }
+
+        // 去重（按首次出现位置排序，保留首次）
+        val seen = mutableSetOf<String>()
+        val uniqueCandidates = candidates.filter { (w, _) -> seen.add(w) }
+
+        // 用 applyMarkers 同规则上色
+        val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
+        var marked = text
+        var curTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+
+        for ((w, cat) in uniqueCandidates) {
+            if (curTotal >= targetTotal) break
+            val marker = when (cat) {
+                "**" -> "**"
+                "__" -> "__"
+                "~~" -> "~~"
+                else -> "**"
+            }
+            val triple = Triple(w, if (marker == "**") "term" else if (marker == "__") "mech" else "mix", marker)
+            marked = LatexDisplayFormatter.applyMarkers(marked, listOf(triple))
+            val newTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
+            if (newTotal > curTotal) {
+                curTotal = newTotal
+            }
+        }
+        return marked
     }
 
     /**
