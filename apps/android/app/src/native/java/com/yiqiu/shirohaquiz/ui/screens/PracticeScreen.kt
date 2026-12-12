@@ -2088,6 +2088,11 @@ private fun aiConfidenceLabel(confidence: String): String {
 /** 强制解析文本按 ①-⑥ 分段，避免模型把 5 段压成一大段。 */
 private fun ensureParagraphBreaks(text: String): String {
     return text
+        // 删除纯判定措辞（整句清理，不留空话）
+        .replace(Regex("""[^。；\n]*属事实陈述[^。；\n]*"""), "")
+        .replace(Regex("""[^。；\n]*非“不正确”项[^。；\n]*"""), "")
+        .replace(Regex("""[^。；\n]*非本题答案，故[^。；\n]*"""), "")
+        .replace(Regex("""[^。；\n]*与事实不符[^。；\n]*"""), "")
         // 删除敷衍句（整句/整行清理，不留空话）
         .replace(Regex("""[^。；\n]*知识库未检索到[^。；\n]*[。；]?"""), "")
         .replace(Regex("""[^。；\n]*片段未覆盖[^。；\n]*[。；]?"""), "")
