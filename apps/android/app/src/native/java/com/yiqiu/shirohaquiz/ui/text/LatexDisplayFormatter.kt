@@ -734,10 +734,10 @@ object LatexDisplayFormatter {
     }
 
     /** 代码套标记：按清单在 text 中给词加标记，不碰 〔…〕/$…$ 内，同一词最多标 2 次，每段最多标 4 处。 */
-    fun applyMarkers(text: String, items: List<Triple<String, String, String>>): String {
+    fun applyMarkers(text: String, items: List<Triple<String, String, String>>, preOccupied: List<IntRange> = emptyList()): String {
         val sorted = items.sortedByDescending { it.first.length }
         val edits = mutableListOf<Triple<Int, Int, String>>() // (pos, wordLen, replacement)
-        val occupied = mutableListOf<IntRange>()
+        val occupied = preOccupied.toMutableList()
         val markCount = mutableMapOf<String, Int>()
         val segmentMarks = mutableMapOf<Int, Int>()
 
@@ -814,5 +814,36 @@ object LatexDisplayFormatter {
             result = result.substring(0, pos) + replacement + result.substring(pos + wlen)
         }
         return result
+    }
+
+    /** 代码规则直标：不依赖模型清单，直接扫文本上色。同一位置只标一次，每段最多6处。 */
+    fun ruleBasedMarkers(text: String): Pair<String, List<IntRange>> {
+        val occupied = mutableListOf<IntRange>()
+        val prot = mutableListOf<IntRange>()
+        var p = 0
+        while (true) { val s = text.indexOf('〔', p); if (s < 0) break; val e = text.indexOf('〕', s + 1); if (e < 0) break; prot.add(IntRange(s, e)); p = e + 1 }
+        p = 0
+        while (true) { val s = text.indexOf('$', p); if (s < 0) break; val e = text.indexOf('$', s + 1); if (e < 0) break; prot.add(IntRange(s, e)); p = e + 1 }
+        val rules = listOf(
+            Regex("""([\u4e00-\u9fa5]{1,4})(地平|洛尔|卡因|霉素|西林|沙坦|普利|嗪|醇|胺|酮|唑|他汀|肝素|呋塞米|螺内酯|甘露醇|地高辛|华法林|阿司匹林|硝苯地平|卡托普利|氯沙坦|氢氯噻嗪)""") to "**",
+            Regex("""(α\d?|β\d?|γ|δ|M\d?|N\d?|D\d|5-HT\d?|AT\d|NCC2?|ENaC|NCX|Na\+|K\+|Ca2\+|Cl-|H\+|ATP酶|ACEI?|ARB|COX-?\d?|PDE\d?)""") to "__",
+            Regex("""(抑制|阻断|激动|拮抗|开放|失活|内流|外流|再摄取|延长|缩短)([\u4e00-\u9fa5]{1,6})""") to "__",
+            Regex("""(首选|禁用|不宜|优于|不可|区别|相反|早期|长期|易混|常考|易错)""") to "~~",
+            Regex("""\d+(\.\d+)?\s?(mg|g|ml|h|min|%|倍|mmol|μmol)""") to "**"
+        )
+        val edits = mutableListOf<Triple<Int, Int, String>>()
+        val bounds = mutableListOf<Int>()
+        listOf("①","②","③","④","⑤","⑥").forEach { m -> var f = 0; while (true) { val i = text.indexOf(m, f); if (i < 0) break; bounds.add(i); f = i + 1 } }
+        var nf = 0; while (true) { val i = text.indexOf('\n', nf); if (i < 0) break; bounds.add(i); nf = i + 1 }
+        val sb = bounds.sorted()
+        fun seg(pos: Int) = sb.count { it <= pos }
+        val segMarks = mutableMapOf<Int, Int>()
+        for ((re, mk) in rules) {
+            var sf = 0
+            while (true) { val m = re.find(sf, text) ?: break; val r = IntRange(m.range.first, m.range.last); val inP = prot.any { pr -> pr.contains(r.first) || pr.contains(r.last) }; val occ = occupied.any { or -> or.contains(r.first) || or.contains(r.last) }; val s = seg(r.first); val sc = segMarks[s] ?: 0; if (!inP && !occ && sc < 6) { edits.add(Triple(r.first, r.length, mk)); occupied.add(r); segMarks[s] = sc + 1 }; sf = m.range.last + 1 }
+        }
+        var result = text
+        for ((pos, wlen, replacement) in edits.sortedByDescending { it.first }) { result = result.substring(0, pos) + replacement + result.substring(pos + wlen) }
+        return Pair(result, occupied)
     }
 }
