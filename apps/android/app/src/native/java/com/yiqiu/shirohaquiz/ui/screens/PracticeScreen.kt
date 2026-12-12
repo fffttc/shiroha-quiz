@@ -2078,14 +2078,25 @@ private fun aiConfidenceLabel(confidence: String): String {
     }
 }
 
-    private fun formatAnalysisForDisplay(analysis: String): String {
-        return analysis.trim()
+/** 强制解析文本按 ①-⑥ 分段，避免模型把 5 段压成一大段。 */
+private fun ensureParagraphBreaks(text: String): String {
+    return text
+        .replace(Regex("(?m)^(?=[①②③④⑤⑥])"), "\n\n")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+}
+
+private fun formatAnalysisForDisplay(analysis: String): String {
+    return ensureParagraphBreaks(
+        analysis.trim()
             .replace(Regex("\\s*(?=([A-HＡ-Ｈ])项[，,：:])"), "\n")
             .replace(Regex("\n{3,}"), "\n\n")
             .replace(Regex("(?m)^口诀：(略|无|那些那些那些同上).*$"), "")
             .replace(Regex("(?m)^口诀：(略|无|那些那些那些同上).*\n?"), "")
             .trim()
-    }
+    )
+}
+
 private data class PracticeDisplayOption(
     val displayKey: String,
     val originalKey: String,
