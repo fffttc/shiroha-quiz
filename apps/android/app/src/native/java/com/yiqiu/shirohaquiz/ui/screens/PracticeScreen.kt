@@ -1883,7 +1883,7 @@ private fun SingleQuestionAiAnalysisPanel(
             NoticeCard(message, warning = false)
         }
         analysis?.let { result ->
-            SingleQuestionAiResultCard(result)
+            SingleQuestionAiResultCard(result, question)
         }
         if (session.messages.isNotEmpty()) {
             SingleQuestionAiConversationCard(session.messages)
@@ -1960,7 +1960,7 @@ private fun SingleQuestionAiConversationCard(messages: List<SingleQuestionAiChat
 }
 
 @Composable
-private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis) {
+private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis, question: Question) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
