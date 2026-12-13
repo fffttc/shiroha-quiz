@@ -120,9 +120,21 @@ object LatexDisplayFormatter {
                 working
             }
         }
-        return formatted
-            .replace("\t", "    ")
-            .trimOuterWhitespacePreservingIndent()
+        return ensureParagraphBreaks(
+            formatted
+                .replace("\t", "    ")
+                .trimOuterWhitespacePreservingIndent()
+        )
+    }
+
+    /** 规范化段号排版：①–⑥ 与内容同行，段间恰好一个空行。 */
+    private fun ensureParagraphBreaks(text: String): String {
+        var t = text
+        // ①–⑥ 后删掉多余空行，让其与内容同行
+        t = t.replace(Regex("([①②③④⑤⑥])\\s*\\n\\s*\\n+"), "$1 ")
+        // 段间恰好一个空行
+        t = t.replace(Regex("\n{3,}"), "\n\n")
+        return t
     }
 
     /** Uncached internal formatting (bypasses cache for single-call paths). */

@@ -37,7 +37,7 @@ object AiAnalysisRunner {
     /** 标注专用快模型：nemotron-3.5-lightning-30b，非推理型、极快、无 thinking 开销 */
     private const val ANNOTATE_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
     /** 标注超时：90 秒，给足余量避免网络抖动误判 */
-    private const val ANNOTATE_TIMEOUT_SECONDS = 90
+    private const val ANNOTATE_TIMEOUT_SECONDS = 180
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -128,7 +128,7 @@ object AiAnalysisRunner {
                     } else {
                         scope.launch {
                             runCatching {
-                                // 1) 模型补标
+                                // 1) 模型补标（带重试与日志）
                                 val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
                                 val modelItems = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
@@ -140,7 +140,7 @@ object AiAnalysisRunner {
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
                                 }.getOrElse { e ->
-                                    Log.d("AiAnalysisRunner", "annotate fast model failed, fallback to user model: ${e.message}")
+                                    Log.w("AiAnnotate", "fast model failed, fallback: ${e.message}")
                                     runCatching {
                                         ShirohaAiClient.annotateKeyTerms(
                                             context = context.applicationContext,
@@ -155,6 +155,8 @@ object AiAnalysisRunner {
                                 val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
                                 val triples = modelItems.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
                                 var marked = LatexDisplayFormatter.applyMarkers(text, triples)
+                                val markers1 = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
+                                Log.w("AiAnnotate", "markers=${markers1} len=${marked.length}")
 
                                 // 3) 不足则二次标注：总标记 < 15 再跑一次，取并集
                                 var curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
@@ -175,6 +177,7 @@ object AiAnalysisRunner {
                                     val merged = mergeMarks(marked, marked2)
                                     marked = merged
                                     curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
+                                    Log.w("AiAnnotate", "2nd markers=${curTotal} len=${marked.length}")
                                 }
 
                                 // 规则补标：仍 < 15 则规则补标
