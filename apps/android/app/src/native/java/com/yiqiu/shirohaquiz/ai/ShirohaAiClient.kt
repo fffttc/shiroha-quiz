@@ -637,7 +637,7 @@ object ShirohaAiClient {
                     .take(35)
                 if (words2.size >= 10) words2 else emptyList()
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault { emptyList() }
     }
 
     /** 按类别返回对应标记：术语→**、机制→__、易混→~~、书本外→++；无法识别返回空字符串（调用侧会丢弃）。 */

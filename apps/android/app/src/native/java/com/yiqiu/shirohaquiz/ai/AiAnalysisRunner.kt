@@ -135,7 +135,7 @@ object AiAnalysisRunner {
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = polishModel.ifBlank { ANNOTATE_MODEL },
+                                        modelName = annotateModel,
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
@@ -153,13 +153,12 @@ object AiAnalysisRunner {
                                     }.getOrDefault(emptyList())
                                 }
                                 // 1) 模型补标（带重试与日志）—— 类别由模型判定，代码只按类别上色
-                                val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
                                 val triples = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
                                         apiKey = apiKey,
-                                        modelName = polishModel.ifBlank { ANNOTATE_MODEL },
+                                        modelName = annotateModel,
                                         analysisText = analysis.analysis,
                                         timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                     )
