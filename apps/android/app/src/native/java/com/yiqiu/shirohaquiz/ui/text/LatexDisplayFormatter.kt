@@ -603,11 +603,11 @@ object LatexDisplayFormatter {
         )
 
         fun styleFor(marker: String): SpanStyle = when (marker) {
-            "**" -> SpanStyle(termColor, FontWeight.Bold, background = termColor.copy(alpha = 0.13f))
-            "__" -> SpanStyle(mechColor, FontWeight.Bold, background = mechColor.copy(alpha = 0.13f))
-            "~~" -> SpanStyle(mixColor, FontWeight.Bold, background = mixColor.copy(alpha = 0.13f))
-            "++" -> SpanStyle(outColor, FontWeight.Bold, background = outColor.copy(alpha = 0.13f))
-            else -> SpanStyle(termColor, FontWeight.Bold)
+            "**" -> SpanStyle(color = termColor, fontWeight = FontWeight.Bold, background = termColor.copy(alpha = 0.13f))
+            "__" -> SpanStyle(color = mechColor, fontWeight = FontWeight.Bold, background = mechColor.copy(alpha = 0.13f))
+            "~~" -> SpanStyle(color = mixColor, fontWeight = FontWeight.Bold, background = mixColor.copy(alpha = 0.13f))
+            "++" -> SpanStyle(color = outColor, fontWeight = FontWeight.Bold, background = outColor.copy(alpha = 0.13f))
+            else -> SpanStyle(color = termColor, fontWeight = FontWeight.Bold)
         }
 
         fun shouldStyle(content: String): Boolean {
