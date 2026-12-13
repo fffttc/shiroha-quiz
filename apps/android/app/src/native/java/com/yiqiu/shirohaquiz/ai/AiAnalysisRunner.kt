@@ -152,11 +152,29 @@ object AiAnalysisRunner {
                                         )
                                     }.getOrDefault(emptyList())
                                 }
-                                // 映射词→三元组：含对比词 → ~~…~~，其余 → **…**
-                                val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "早期", "长期", "易混", "常考", "易错")
-                                val triples = wordList.map { w ->
-                                    val marker = if (compareWords.any { w.contains(it) }) "~~" else "**"
-                                    Triple(w, if (marker == "~~") "mix" else "term", marker)
+                                // 1) 模型补标（带重试与日志）—— 类别由模型判定，代码只按类别上色
+                                val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
+                                val triples = runCatching {
+                                    ShirohaAiClient.annotateKeyTerms(
+                                        context = context.applicationContext,
+                                        apiBaseUrl = apiBaseUrl,
+                                        apiKey = apiKey,
+                                        modelName = polishModel.ifBlank { ANNOTATE_MODEL },
+                                        analysisText = analysis.analysis,
+                                        timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                    )
+                                }.getOrElse { e ->
+                                    Log.w("AiAnnotate", "fast model failed, fallback: ${e.message}")
+                                    runCatching {
+                                        ShirohaAiClient.annotateKeyTerms(
+                                            context = context.applicationContext,
+                                            apiBaseUrl = apiBaseUrl,
+                                            apiKey = apiKey,
+                                            modelName = modelName,
+                                            analysisText = analysis.analysis,
+                                            timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
+                                        )
+                                    }.getOrDefault(emptyList())
                                 }
                                 var marked = LatexDisplayFormatter.applyMarkers(text, triples)
                                 val markers1 = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
@@ -175,21 +193,12 @@ object AiAnalysisRunner {
                                             timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                         )
                                     }.getOrDefault(emptyList())
-                                    val triples2 = items2.map { w ->
-                                        val marker = if (compareWords.any { w.contains(it) }) "~~" else "**"
-                                        Triple(w, if (marker == "~~") "mix" else "term", marker)
-                                    }
-                                    val marked2 = LatexDisplayFormatter.applyMarkers(text, triples2)
+                                    val marked2 = LatexDisplayFormatter.applyMarkers(text, items2)
                                     // 合并：对 marked2 中的标记，若 marked 中未标记则加上
                                     val merged = mergeMarks(marked, marked2)
                                     marked = merged
                                     curTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
                                     Log.w("AiAnnotate", "2nd markers=${curTotal} len=${marked.length}")
-                                }
-
-                                // 规则补标：仍 < 15 则规则补标
-                                if (curTotal < 15) {
-                                    marked = ruleBasedMarkup(marked, 15)
                                 }
 
                                 // 过滤黑名单后计数
@@ -220,76 +229,6 @@ object AiAnalysisRunner {
             }
             }
         }
-    }
-
-    /**
-     * 规则补标：从解析正文里按规则抽候选补标，直到总标记数 ≥ targetTotal
-     * 规则：
-     * ① 药名（常见后缀：地平/洛尔/卡因/霉素/西林/沙坦/普利/嗪/醇/胺/酮/唑/他汀/肝素/呋塞米）
-     * ② 受体/离子（α/β/M/D2/NCC/NCC2/Na+/K+/Ca2+/Cl-/ENaC/ATP 酶）
-     * ③ 对比词（首选/禁用/不宜/优于/不可/区别/相反）
-     * 已在标记内的跳过；按出现顺序补到总数 ≥ targetTotal 为止；
-     * 用 applyMarkers 同一套规则上色，保证与模型标的一致。
-     */
-    private fun ruleBasedMarkup(text: String, targetTotal: Int): String {
-        var addedTotal = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-        if (addedTotal >= targetTotal) return text
-
-        // 候选词表（按优先级）
-        val drugSuffixes = listOf("地平", "洛尔", "卡因", "霉素", "西林", "沙坦", "普利", "嗪", "醇", "胺", "酮", "唑", "他汀", "肝素", "呋塞米")
-        val receptorIons = listOf("α", "β", "M", "D2", "NCC", "NCC2", "Na+", "K+", "Ca2+", "Cl-", "ENaC", "ATP 酶")
-        val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "早期", "长期")
-
-        val candidates = mutableListOf<Pair<String, String>>() // (word, marker)
-
-        // 1) 药名后缀匹配
-        for (suffix in drugSuffixes) {
-            val pattern = Regex(".{1,10}" + Regex.escape(suffix))
-            pattern.findAll(text).forEach { m ->
-                val w = m.value
-                if (w.length >= 2 && w.length <= 16) {
-                    candidates.add(w to "**")
-                }
-            }
-        }
-        // 2) 受体/离子
-        for (ri in receptorIons) {
-            if (text.contains(ri)) {
-                candidates.add(ri to "__")
-            }
-        }
-        // 3) 对比词
-        for (cw in compareWords) {
-            if (text.contains(cw)) {
-                candidates.add(cw to "~~")
-            }
-        }
-
-        // 去重（按首次出现位置排序，保留首次）
-        val seen = mutableSetOf<String>()
-        val uniqueCandidates = candidates.filter { (w, _) -> seen.add(w) }
-
-        // 用 applyMarkers 同规则上色
-        val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
-        var marked = text
-        // 如果已达标直接返回
-        if (addedTotal >= targetTotal) return marked
-
-        for ((w, cat) in uniqueCandidates) {
-            if (addedTotal >= targetTotal) break
-            val marker = when (cat) {
-                "**" -> "**"
-                "__" -> "__"
-                "~~" -> "~~"
-                else -> "**"
-            }
-            val triple = Triple(w, if (marker == "**") "term" else if (marker == "__") "mech" else "mix", marker)
-            val newTotal = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
-            if (newTotal > addedTotal) {
-                addedTotal = newTotal
-            }
-        }
-        return marked
     }
 
     /**

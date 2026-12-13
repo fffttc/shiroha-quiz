@@ -570,8 +570,8 @@ object ShirohaAiClient {
     }
 
     /**
-     * 解析标注：从解析文本中挑出「知识重点词」输出 JSON 数组，失败返回空列表。
-     * 每项：{"w":"原文中逐字出现的词或短语","c":"类别(term/mech/mix/out)"}
+     * 解析标注：模型通读全文，输出「类别|词」清单，失败返回空列表。
+     * 每项：(词, 类别, 标记)，类别为 术语/机制/易混/书本外，分别映射 **/__/~~/++。
      * 失败返回空列表，不抛异常。
      */
     fun annotateKeyTerms(
@@ -581,12 +581,17 @@ object ShirohaAiClient {
         modelName: String,
         analysisText: String,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-    ): List<String> {
+    ): List<Triple<String, String, String>> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val system = """
-        你是复习助手。读下面这段题目解析，挑出学生真正需要记住的重点词，只输出词表，不要解释、不要输出原文。
-        规则：每行一个词或短语，必须是原文里逐字出现的片段（2–16 字）；共 20–35 行；优先挑药名、靶点/受体/离子/酶、机制关键环节、易混判断词、关键数字与条件；不要挑段落标题与「非本题答案/正确答案/陈述错误」这类判定词。
-        只输出词表，每行一个。
+        你是复习助手。读下面这段题目解析，挑出学生真正需要记住的重点词，并判断它属于哪一类。只输出清单，每行一条，格式：类别|词
+        类别只能是：术语、机制、易混、书本外
+        - 术语：药名、药物类别、疾病名
+        - 机制：靶点/受体/离子/酶、作用环节、机制短语
+        - 易混：容易混淆的判断词、对比性短语（如「首选」「禁用」「不宜」）
+        - 书本外：知识库片段里查不到的内容
+        要求：共 20–35 行；词必须是原文逐字出现的片段（2–16 字）；不要挑段落标题，也不要挑「非本题答案/正确答案/陈述错误」这类判定词；你自己判断每个词该归哪类，不要机械套。
+        只输出清单。
         """.trimIndent()
         return runCatching {
             val raw = requestChatCompletion(
@@ -598,11 +603,16 @@ object ShirohaAiClient {
                 timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
                 maxTokens = 800
             ).trim()
-            // 第一次解析：按行切，去空行，只保留原文包含的词
+            // 第一次解析：按行切，split("|") 取类别与词，只保留原文包含的词
             val words1 = raw.lines()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-                .filter { analysisText.contains(it) }
+                .filter { it.contains("|") }
+                .map { it.split("|", limit = 2) }
+                .filter { it.size == 2 }
+                .map { Triple(it[0].trim(), it[1].trim(), markerFor(it[0].trim())) }
+                .filter { (w, _, _) -> analysisText.contains(w) }
+                .filter { (w, _, _) -> !listOf("正确答案", "非本题答案", "陈述错误", "掌握要点", "典型原因").any { w.contains(it) } }
                 .take(35)
             if (words1.size >= 10) words1 else {
                 // 重试一次：prompt 前加「必须给出 20 个以上词组」
@@ -618,11 +628,25 @@ object ShirohaAiClient {
                 val words2 = raw2.lines()
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                    .filter { analysisText.contains(it) }
+                    .filter { it.contains("|") }
+                    .map { it.split("|", limit = 2) }
+                    .filter { it.size == 2 }
+                    .map { Triple(it[0].trim(), it[1].trim(), markerFor(it[0].trim())) }
+                    .filter { (w, _, _) -> analysisText.contains(w) }
+                    .filter { (w, _, _) -> !listOf("正确答案", "非本题答案", "陈述错误", "掌握要点", "典型原因").any { w.contains(it) } }
                     .take(35)
                 if (words2.size >= 10) words2 else emptyList()
             }
         }.getOrDefault(emptyList())
+    }
+
+    /** 按类别返回对应标记：术语→**、机制→__、易混→~~、书本外→++；无法识别返回空字符串（调用侧会丢弃）。 */
+    private fun markerFor(category: String): String = when (category.trim()) {
+        "术语" -> "**"
+        "机制" -> "__"
+        "易混" -> "~~"
+        "书本外" -> "++"
+        else -> ""
     }
 
     private fun requestChatCompletion(
