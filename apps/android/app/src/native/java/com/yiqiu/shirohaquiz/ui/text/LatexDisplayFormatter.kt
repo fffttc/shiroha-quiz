@@ -666,7 +666,7 @@ object LatexDisplayFormatter {
 
         return buildAnnotatedString {
             var cursor = 0
-            for ((start, end, style) in edits.sortedBy { it.first }) {
+            for ((start, end, style) in edits.sortedBy { (s, _, _) -> s }) {
                 if (start > cursor) append(sb.substring(cursor, start))
                 val content = sb.substring(start, end)
                 if (shouldStyle(content)) {
