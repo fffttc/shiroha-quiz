@@ -158,7 +158,7 @@ object AiAnalysisRunner {
                                     val marker = if (compareWords.any { w.contains(it) }) "~~" else "**"
                                     Triple(w, if (marker == "~~") "mix" else "term", marker)
                                 }
-                                val marked = LatexDisplayFormatter.applyMarkers(text, triples)
+                                var marked = LatexDisplayFormatter.applyMarkers(text, triples)
                                 val markers1 = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
                                 Log.w("AiAnnotate", "markers=${markers1} len=${marked.length}")
 
