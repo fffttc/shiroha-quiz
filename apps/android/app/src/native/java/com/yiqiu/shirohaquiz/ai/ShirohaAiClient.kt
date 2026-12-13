@@ -581,23 +581,12 @@ object ShirohaAiClient {
         modelName: String,
         analysisText: String,
         timeoutSeconds: Int = DEFAULT_AI_TIMEOUT_SECONDS
-    ): List<Pair<String, String>> {
+    ): List<String> {
         validateConfig(apiBaseUrl, apiKey, modelName)
         val system = """
-        你是解析标注助手。请通读全文，自行判断哪些词最值得标记，直接输出**带标记的完整全文**（不是 JSON）。
-        标记规则（四种，必须全用到）：
-        - **术语/药名/化合物名**（双星号）
-        - __机制/靶点/条件/步骤/受体/离子/酶/中间体/受体名/离子通道/酶名/机制短语__（双下划线）
-        - ~~易混易错/判断词/对比/鉴别用词~~（双波浪线）
-        - ++书本外补充/临床经验/记忆钩子++（双加号）
-
-        硬性要求：
-        1. 只标词或短语，不改原文字，不整句加粗
-        2. 逐段 3–6 处，全文合计 20–35 处，四类标记必须都用到
-        3. 绝对禁止标：段落标题、判定标签（正确答案/非本题答案/陈述错误/对/漏选/误选/掌握要点/典型原因/正确/错误）、选项字母、纯标点
-        4. 〔…〕与 $…$ 内完全不标记
-        5. 只输出带标记的全文，不要 JSON、不要解释、不要额外字符
-        6. 宁可多标，不要少标；标少了等于没标。
+        你是复习助手。读下面这段题目解析，挑出学生真正需要记住的重点词，只输出词表，不要解释、不要输出原文。
+        规则：每行一个词或短语，必须是原文里逐字出现的片段（2–16 字）；共 20–35 行；优先挑药名、靶点/受体/离子/酶、机制关键环节、易混判断词、关键数字与条件；不要挑段落标题与「非本题答案/正确答案/陈述错误」这类判定词。
+        只输出词表，每行一个。
         """.trimIndent()
         return runCatching {
             val raw = requestChatCompletion(
@@ -609,13 +598,34 @@ object ShirohaAiClient {
                 timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
                 maxTokens = 800
             ).trim()
-            val clean = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-            val arr = JSONArray(clean)
-            (0 until arr.length()).map { i ->
-                val obj = arr.getJSONObject(i)
-                Pair(obj.getString("w"), obj.getString("c"))
+            // 第一次解析：按行切，去空行，只保留原文包含的词
+            val words1 = raw.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .filter { analysisText.contains(it) }
+                .take(35)
+            if (words1.size >= 10) words1 else {
+                // 重试一次：prompt 前加「必须给出 20 个以上词组」
+                val raw2 = requestChatCompletion(
+                    apiBaseUrl = apiBaseUrl,
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    systemPrompt = "必须给出 20 个以上词组。\n" + system,
+                    userPayload = analysisText,
+                    timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
+                    maxTokens = 800
+                ).trim()
+                val words2 = raw2.lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .filter { analysisText.contains(it) }
+                    .take(35)
+                if (words2.size >= 10) words2 else emptyList()
             }
-        }.getOrDefault(emptyList())
+        }.getOrDefault {
+            Log.w("AiAnnotate", "empty list")
+            emptyList()
+        }
     }
 
     private fun requestChatCompletion(

@@ -120,17 +120,17 @@ object AiAnalysisRunner {
                     // 先把原始解析推给 UI，保证首屏秒出
                     _state.value = AiAnalysisState.Success(questionId, analysis)
 
-                    // 标注密度判定：总标记数（四类之和）≥20 即视为已足够，跳过补标；否则走模型补标 + 规则补标
+                    // 标注密度判定：总标记数（四类之和）≥35 即视为已足够，跳过补标；否则走模型补标 + 规则补标
                     val text = analysis.analysis
                     val totalMarkers = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-                    if (totalMarkers >= 20) {
+                    if (totalMarkers >= 35) {
                         // 已达标，直接用原文
                     } else {
                         scope.launch {
                             runCatching {
                                 // 1) 模型补标（带重试与日志）
                                 val annotateModel = polishModel.ifBlank { ANNOTATE_MODEL }
-                                val modelItems = runCatching {
+                                val wordList = runCatching {
                                     ShirohaAiClient.annotateKeyTerms(
                                         context = context.applicationContext,
                                         apiBaseUrl = apiBaseUrl,
@@ -152,9 +152,13 @@ object AiAnalysisRunner {
                                         )
                                     }.getOrDefault(emptyList())
                                 }
-                                val markerMap = mapOf("term" to "**", "mech" to "__", "mix" to "~~", "out" to "++")
-                                val triples = modelItems.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
-                                var marked = LatexDisplayFormatter.applyMarkers(text, triples)
+                                // 映射词→三元组：含对比词 → ~~…~~，其余 → **…**
+                                val compareWords = listOf("首选", "禁用", "不宜", "优于", "不可", "区别", "相反", "早期", "长期", "易混", "常考", "易错")
+                                val triples = wordList.map { w ->
+                                    val marker = if (compareWords.any { w.contains(it) }) "~~" else "**"
+                                    Triple(w, if (marker == "~~") "mix" else "term", marker)
+                                }
+                                val marked = LatexDisplayFormatter.applyMarkers(text, triples)
                                 val markers1 = listOf("**", "__", "~~", "++").map { marked.split(it).size - 1 }.sum()
                                 Log.w("AiAnnotate", "markers=${markers1} len=${marked.length}")
 
@@ -171,7 +175,10 @@ object AiAnalysisRunner {
                                             timeoutSeconds = ANNOTATE_TIMEOUT_SECONDS
                                         )
                                     }.getOrDefault(emptyList())
-                                    val triples2 = items2.map { (w, c) -> Triple(w, c, markerMap[c] ?: "**") }
+                                    val triples2 = items2.map { w ->
+                                        val marker = if (compareWords.any { w.contains(it) }) "~~" else "**"
+                                        Triple(w, if (marker == "~~") "mix" else "term", marker)
+                                    }
                                     val marked2 = LatexDisplayFormatter.applyMarkers(text, triples2)
                                     // 合并：对 marked2 中的标记，若 marked 中未标记则加上
                                     val merged = mergeMarks(marked, marked2)
