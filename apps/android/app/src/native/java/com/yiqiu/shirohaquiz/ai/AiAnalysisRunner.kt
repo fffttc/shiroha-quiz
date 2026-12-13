@@ -194,8 +194,8 @@ object AiAnalysisRunner {
 
                                 // 过滤黑名单后计数
                                 val validMarkers = listOf("**", "__", "~~", "++").count { m -> marked.contains(m) && !LatexDisplayFormatter.isBlacklisted(m) }
-                                // 标注后内容变化且有效标记≥3 → 采用标注结果；否则保留原文
-                                if (marked != text && validMarkers >= 3) {
+                                // 标注后内容变化且有效标记≥1 → 采用标注结果；否则保留原文
+                                if (marked != text && validMarkers >= 1) {
                                     _state.value = AiAnalysisState.Success(
                                         questionId,
                                         analysis.copy(analysis = marked)
