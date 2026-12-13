@@ -643,16 +643,16 @@ object LatexDisplayFormatter {
                     pos += 2
                 } else {
                     val idx = stack.indices.lastOrNull { stack[it].first == matchedMarker }
-                    if (idx != -1) {
+                    idx?.let {
                         // 先弹出栈顶以上的（按普通文本，不加编辑）
-                        while (stack.size > idx + 1) {
+                        while (stack.size > it + 1) {
                             stack.removeAt(stack.size - 1)
                         }
                         // 关闭匹配的
-                        val (_, startIdx) = stack.removeAt(idx)
+                        val (_, startIdx) = stack.removeAt(it)
                         edits.add(Triple(startIdx, sb.length, styleFor(matchedMarker)))
                         pos += 2
-                    } else {
+                    } ?: run {
                         stack.add(Pair(matchedMarker, sb.length))
                         pos += 2
                     }
