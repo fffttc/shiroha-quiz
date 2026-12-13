@@ -622,10 +622,7 @@ object ShirohaAiClient {
                     .take(35)
                 if (words2.size >= 10) words2 else emptyList()
             }
-        }.getOrDefault {
-            Log.w("AiAnnotate", "empty list")
-            emptyList()
-        }
+        }.getOrDefault(emptyList())
     }
 
     private fun requestChatCompletion(
