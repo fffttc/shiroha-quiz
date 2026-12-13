@@ -6006,6 +6006,7 @@ private var appContext: Context? = null
             detailObj.put(k, JSONObject().apply {
                 put("userAnswer", JSONArray(v.first))
                 put("correct", v.second)
+                put("autoScored", true)
             })
         }
         val root = JSONObject().apply {
@@ -6216,7 +6217,7 @@ private var appContext: Context? = null
                     }
                 }
                 // 恢复每题已提交答案与对错（缺栏则按空兼容旧记录）
-                val answeredDetails = mutableMapOf<String, Pair<List<String>, Boolean>>()
+                val answeredDetails = mutableMapOf<String, Triple<List<String>, Boolean, Boolean>>()
                 val detailObj = root.optJSONObject("answeredDetails")
                 if (detailObj != null) {
                     val keys = detailObj.keys()
@@ -6228,7 +6229,8 @@ private var appContext: Context? = null
                             for (i in 0 until arr.length()) add(arr.getString(i))
                         }
                         val cor = obj.optBoolean("correct", false)
-                        answeredDetails[k] = Pair(ua, cor)
+                        val auto = obj.optBoolean("autoScored", true)  // 旧存档无此字段时默认 true（有 correct 即已判分）
+                        answeredDetails[k] = Triple(ua, cor, auto)
                     }
                 }
                 // 恢复用题目队列：优先用写盘时一并存下的 questionsJson（同一份数据），
@@ -6276,8 +6278,8 @@ private var appContext: Context? = null
                     practiceSessionResults.clear()
                     practiceAnswerResults.clear()
                     if (answeredDetails.isNotEmpty()) {
-                        for ((key, pair) in answeredDetails) {
-                            practiceSessionResults[key] = pair.second
+                        for ((key, triple) in answeredDetails) {
+                            practiceSessionResults[key] = triple.second
                             // 从已恢复的队列按 sessionKey 对位找题；savedQuestions 路径下
                             // currentPool 的顺序/来源可能与存下来的队列不同，不能再用它找。
                             val idx = practiceQuestionSessionKeys.indexOf(key)
@@ -6286,13 +6288,13 @@ private var appContext: Context? = null
                                 ?: continue
                             practiceAnswerResults[key] = StudyQuestionResult(
                                 question = questionObj,
-                                userAnswer = pair.first,
+                                userAnswer = triple.first,
                                 userBlankAnswers = emptyList(),
-                                correct = pair.second,
+                                correct = triple.second,
                                 answerText = "",
                                 earnedScore = null,
                                 maxScore = null,
-                                autoScored = false,
+                                autoScored = triple.third,  // 存档中的 autoScored；旧数据默认 true
                                 sourceBankId = null,
                                 sourceBankName = null
                             )
