@@ -564,70 +564,121 @@ object LatexDisplayFormatter {
                                 mechColor: Color,
                                 mixColor: Color,
                                 outColor: Color): AnnotatedString {
-        val hasMarkers = text.contains("**") || text.contains("__") || text.contains("~~") || text.contains("++")
-        if (!hasMarkers) return applyRuleHighlights(text, termColor, mechColor, mixColor)
-        
+        if (!text.contains("**") && !text.contains("__") && !text.contains("~~") && !text.contains("++")) {
+            return applyRuleHighlights(text, termColor, mechColor, mixColor)
+        }
+
+        // 预先计算 protected 范围（〔…〕和 $…$ 内不处理标记）
         val protected = mutableListOf<IntRange>()
-        var i = 0
+        var p = 0
         while (true) {
-            val s = text.indexOf('〔', i)
+            val s = text.indexOf('〔', p)
             if (s < 0) break
             val e = text.indexOf('〕', s + 1)
             if (e < 0) break
             protected.add(IntRange(s, e))
-            i = e + 1
+            p = e + 1
         }
-        i = 0
+        p = 0
         while (true) {
-            val s = text.indexOf('$', i)
+            val s = text.indexOf('$', p)
             if (s < 0) break
             val e = text.indexOf('$', s + 1)
             if (e < 0) break
             protected.add(IntRange(s, e))
-            i = e + 1
+            p = e + 1
         }
-        
-        return buildAnnotatedString {
-            var cursor = 0
-            // 四种标记：术语/药名 **x** (primary)、机制/靶点 __x__ (tertiary)、易混/易错 ~~x~~ (error)、书本外 ++x++ (secondary)
-            // 按出现顺序排序所有匹配，再按位置处理
-            val allMatches = mutableListOf<MatchResult>()
-            Regex("""\*\*([^\n]+?)\*\*""").findAll(text).forEach { allMatches.add(it) }
-            Regex("""__([^\n]+?)__""").findAll(text).forEach { allMatches.add(it) }
-            Regex("""~~([^\n]+?)~~""").findAll(text).forEach { allMatches.add(it) }
-            Regex("""\+\+([^\n]+?)\+\+""").findAll(text).forEach { allMatches.add(it) }
-            
-            allMatches.sortBy { it.range.first }
-            
-            for (m in allMatches) {
-                if (protected.any { it.contains(m.range.first) }) continue
-                if (m.range.first > cursor) append(text.substring(cursor, m.range.first))
-                
-                // 提取标记内的内容
-                val content = m.groupValues[1]
-                // 若命中黑名单、单字母、长度 <2 或 >16 → 剥掉标记，按普通文字输出
-                val isBlacklisted = isBlacklisted(m.groupValues[1])
-                val isSingleLetter = m.groupValues[1].length == 1 && m.groupValues[1].all { it.isLetter() }
-                val isBadLength = m.groupValues[1].length < 2 || m.groupValues[1].length > 16
-                
-                if (isBlacklisted || isSingleLetter || isBadLength) {
-                    // 剥掉标记，按普通文字输出
-                    append(m.groupValues[1])
+        fun inProtected(pos: Int) = protected.any { it.contains(pos) }
+
+        // 栈式扫描：遇到标记标记入栈，再遇到同标记关闭并上色
+        val sb = StringBuilder()
+        val stack = mutableListOf<Pair<String, Int>>() // (marker, contentStart in sb)
+        val edits = mutableListOf<Triple<Int, Int, SpanStyle>>()
+
+        val markers = listOf(
+            "**" to termColor,
+            "__" to mechColor,
+            "~~" to mixColor,
+            "++" to outColor
+        )
+
+        fun styleFor(marker: String): SpanStyle = when (marker) {
+            "**" -> SpanStyle(termColor, FontWeight.Bold, background = termColor.copy(alpha = 0.13f))
+            "__" -> SpanStyle(mechColor, FontWeight.Bold, background = mechColor.copy(alpha = 0.13f))
+            "~~" -> SpanStyle(mixColor, FontWeight.Bold, background = mixColor.copy(alpha = 0.13f))
+            "++" -> SpanStyle(outColor, FontWeight.Bold, background = outColor.copy(alpha = 0.13f))
+            else -> SpanStyle(termColor, FontWeight.Bold)
+        }
+
+        fun shouldStyle(content: String): Boolean {
+            val trimmed = content.trim()
+            if (trimmed.isEmpty()) return false
+            if (isBlacklisted(trimmed)) return false
+            if (trimmed.length == 1 && trimmed.all { it.isLetter() }) return false
+            return trimmed.length in 2..16
+        }
+
+        var pos = 0
+        while (pos < text.length) {
+            if (inProtected(pos)) {
+                sb.append(text[pos])
+                pos++
+                continue
+            }
+
+            var matchedMarker: String? = null
+            for ((marker, _) in markers) {
+                if (text.startsWith(marker, pos)) {
+                    matchedMarker = marker
+                    break
+                }
+            }
+
+            if (matchedMarker != null) {
+                val stackTop = stack.lastOrNull()
+                if (stackTop != null && stackTop.first == matchedMarker) {
+                    // 关闭栈顶
+                    val (_, startIdx) = stack.removeAt(stack.size - 1)
+                    edits.add(Triple(startIdx, sb.length, styleFor(matchedMarker)))
+                    pos += 2
                 } else {
-                    val (color, weight) = when {
-                        m.value.startsWith("**") -> termColor to FontWeight.Bold
-                        m.value.startsWith("__") -> mechColor to FontWeight.Bold
-                        m.value.startsWith("~~") -> mixColor to FontWeight.Bold
-                        m.value.startsWith("++") -> outColor to FontWeight.Bold
-                        else -> termColor to FontWeight.Bold
-                    }
-                    withStyle(SpanStyle(color = color, fontWeight = weight, background = color.copy(alpha = 0.13f))) {
-                        append(m.groupValues[1])
+                    val idx = stack.lastIndexOf { it.first == matchedMarker }
+                    if (idx != -1) {
+                        // 先弹出栈顶以上的（按普通文本，不加编辑）
+                        while (stack.size > idx + 1) {
+                            stack.removeAt(stack.size - 1)
+                        }
+                        // 关闭匹配的
+                        val (_, startIdx) = stack.removeAt(idx)
+                        edits.add(Triple(startIdx, sb.length, styleFor(matchedMarker)))
+                        pos += 2
+                    } else {
+                        stack.add(Pair(matchedMarker, sb.length))
+                        pos += 2
                     }
                 }
-                cursor = m.range.last + 1
+            } else {
+                sb.append(text[pos])
+                pos++
             }
-            if (cursor < text.length) append(text.substring(cursor))
+        }
+        // 栈中剩余元素：按普通文本输出（标记符号已不输出，内容已在 sb 中）
+
+        return buildAnnotatedString {
+            var cursor = 0
+            for ((start, end, style) in edits.sortedBy { it.first }) {
+                if (start > cursor) append(sb.substring(cursor, start))
+                val content = sb.substring(start, end)
+                if (shouldStyle(content)) {
+                    withStyle(style) {
+                        append(content)
+                    }
+                } else {
+                    append(content)
+                }
+                cursor = end
+            }
+            if (cursor < sb.length) append(sb.substring(cursor))
         }
     }
 
