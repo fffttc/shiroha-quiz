@@ -642,7 +642,7 @@ object LatexDisplayFormatter {
                     edits.add(Triple(startIdx, sb.length, styleFor(matchedMarker)))
                     pos += 2
                 } else {
-                    val idx = stack.lastIndexOf { it.first == matchedMarker }
+                    val idx = stack.indices.lastOrNull { stack[it].first == matchedMarker }
                     if (idx != -1) {
                         // 先弹出栈顶以上的（按普通文本，不加编辑）
                         while (stack.size > idx + 1) {
