@@ -1884,7 +1884,11 @@ private fun SingleQuestionAiAnalysisPanel(
             NoticeCard(message, warning = false)
         }
         analysis?.let { result ->
-            SingleQuestionAiResultCard(result, question)
+            SingleQuestionAiResultCard(
+                result, question,
+                context = LocalContext.current,
+                annotate = annotateIfNeeded
+            )
         }
         if (session.messages.isNotEmpty()) {
             SingleQuestionAiConversationCard(session.messages)
@@ -1961,7 +1965,12 @@ private fun SingleQuestionAiConversationCard(messages: List<SingleQuestionAiChat
 }
 
 @Composable
-private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis, question: Question) {
+private fun SingleQuestionAiResultCard(
+    result: AiSingleQuestionAnalysis,
+    question: Question,
+    context: Context = LocalContext.current,
+    annotate: ((Context, String, String, String) -> String)? = null
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -2048,7 +2057,7 @@ private fun SingleQuestionAiResultCard(result: AiSingleQuestionAnalysis, questio
             val qid = question.id
             Text(
                 text = LatexDisplayFormatter.formatAnnotated(
-                    annotateIfNeeded(formatAnalysisForDisplay(result.analysis), bankId, qid),
+                    annotateIfNeeded(LocalContext.current, formatAnalysisForDisplay(result.analysis), bankId, qid),
                     MaterialTheme.colorScheme.primary,      // **…** 术语/药名
                     MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
                     MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
@@ -2402,32 +2411,35 @@ fun PracticeScreen(
     // 解析区无标记时，仅显示侧自动标注（缓存键 bankId#qid，本次会话只标一次，绝不写库）
     val annotateCache by remember { mutableStateMapOf<String, String>() }
     val annotating by remember { mutableStateMapOf<String, Boolean>() }
-    fun annotateIfNeeded(text: String, bankId: String, qid: String): String {
-        val key = "$bankId#$qid"
-        val cached = annotateCache[key]
-        if (cached != null) return cached
-        val cnt = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-        if (text.isNotBlank() && cnt < 4 && !annotating.containsKey(key)) {
-            annotating[key] = true
-            autoNextScope.launch {
-                val marked = runCatching {
-                    LatexDisplayFormatter.applyMarkers(
-                        text,
-                        ShirohaAiClient.annotateKeyTerms(
-                            context = LocalContext.current,
-                            apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                            apiKey = QuizRepository.aiApiKey,
-                            modelName = QuizRepository.aiModelName,
-                            analysisText = text,
-                            timeoutSeconds = 120
+    val annotateIfNeeded = remember {
+        fun run(context: Context, text: String, bankId: String, qid: String): String {
+            val key = "$bankId#$qid"
+            val cached = annotateCache[key]
+            if (cached != null) return cached
+            val cnt = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+            if (text.isNotBlank() && cnt < 4 && !annotating.containsKey(key)) {
+                annotating[key] = true
+                autoNextScope.launch {
+                    val marked = runCatching {
+                        LatexDisplayFormatter.applyMarkers(
+                            text,
+                            ShirohaAiClient.annotateKeyTerms(
+                                context = context,
+                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
+                                apiKey = QuizRepository.aiApiKey,
+                                modelName = QuizRepository.aiModelName,
+                                analysisText = text,
+                                timeoutSeconds = 120
+                            )
                         )
-                    )
-                }.getOrDefault(text)
-                annotateCache[key] = marked
-                annotating.remove(key)
+                    }.getOrDefault(text)
+                    annotateCache[key] = marked
+                    annotating.remove(key)
+                }
             }
+            return text
         }
-        return text
+        run
     }
     var draftSaveJob by remember { mutableStateOf<Job?>(null) }
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
@@ -4085,7 +4097,7 @@ fun PracticeScreen(
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
                     ?: "暂无解析"
-                val displayText = annotateIfNeeded(analysisRaw, bankId, qid)
+                val displayText = annotateIfNeeded(LocalContext.current, analysisRaw, bankId, qid)
                 // 解析可能很长（尤其带 5 段 AI 补解析），限高+内部滚动，
                 // 避免底部口诀/按钮被挤出屏幕；解析在自己区域滑动，页面仍可整体滚。
                 Box(
