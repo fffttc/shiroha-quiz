@@ -666,7 +666,9 @@ object ShirohaAiClient {
         // 去行首装饰：- * ＊ • 序号 反引号
         s = s.replace(Regex("^[-*＊•]\\s*"), "")
         s = s.replace(Regex("^\\d+[.、]\\s*"), "")
-        s = s.replace(Regex("^`(.*)`$") { it.groupValues[1] })
+        if (s.startsWith("`") && s.endsWith("`") && s.length > 2) {
+            s = s.substring(1, s.length - 1)
+        }
         s = s.trim()
         if (s.isEmpty()) return null
         // 依次尝试分隔符：| ｜ : ： tab 全角空格
