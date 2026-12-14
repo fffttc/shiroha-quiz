@@ -1930,7 +1930,7 @@ private fun SingleQuestionAiAnalysisPanel(
             SingleQuestionAiResultCard(
                 result, question,
                 context = LocalContext.current,
-                annotate = annotateIfNeeded
+                annotate = { ctx, txt, bid, qid -> annotateIfNeeded(ctx, txt, bid, qid) }
             )
         }
         if (session.messages.isNotEmpty()) {
