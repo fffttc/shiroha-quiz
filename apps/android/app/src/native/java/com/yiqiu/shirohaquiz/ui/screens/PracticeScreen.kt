@@ -1,5 +1,6 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -203,6 +204,40 @@ fun PracticeQuickEditScreen(
         var analysisText by remember(currentSessionKey) { mutableStateOf(question.analysis) }
         var optionDrafts by remember(currentSessionKey) { mutableStateOf(initialQuickEditOptions(question)) }
         var savedNotice by remember(currentSessionKey) { mutableStateOf("") }
+        // 解析区无标记时，仅显示侧自动标注（缓存键 bankId#qid，本次会话只标一次，绝不写库）
+        val autoNextScope = rememberCoroutineScope()
+        val annotateCache by remember { mutableStateMapOf<String, String>() }
+        val annotating by remember { mutableStateMapOf<String, Boolean>() }
+        val annotateIfNeeded = remember {
+            fun run(context: Context, text: String, bankId: String, qid: String): String {
+                val key = "$bankId#$qid"
+                val cached = annotateCache[key]
+                if (cached != null) return cached
+                val cnt = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
+                if (text.isNotBlank() && cnt < 4 && !annotating.containsKey(key)) {
+                    annotating[key] = true
+                    autoNextScope.launch {
+                        val marked = runCatching {
+                            LatexDisplayFormatter.applyMarkers(
+                                text,
+                                ShirohaAiClient.annotateKeyTerms(
+                                    context = context,
+                                    apiBaseUrl = QuizRepository.aiApiBaseUrl,
+                                    apiKey = QuizRepository.aiApiKey,
+                                    modelName = QuizRepository.aiModelName,
+                                    analysisText = text,
+                                    timeoutSeconds = 120
+                                )
+                            )
+                        }.getOrDefault(text)
+                        annotateCache[key] = marked
+                        annotating.remove(key)
+                    }
+                }
+                return text
+            }
+            run
+        }
         val isObjective = question.type == QuestionType.SINGLE ||
             question.type == QuestionType.MULTIPLE ||
             question.type == QuestionType.JUDGE
@@ -2407,40 +2442,6 @@ fun PracticeScreen(
     }
     val practiceScopeLabel = QuizRepository.currentPracticeScopeLabel()
     val practiceScopeSummary = QuizRepository.currentPracticeScopeSummary()
-    val autoNextScope = rememberCoroutineScope()
-    // 解析区无标记时，仅显示侧自动标注（缓存键 bankId#qid，本次会话只标一次，绝不写库）
-    val annotateCache by remember { mutableStateMapOf<String, String>() }
-    val annotating by remember { mutableStateMapOf<String, Boolean>() }
-    val annotateIfNeeded = remember {
-        fun run(context: Context, text: String, bankId: String, qid: String): String {
-            val key = "$bankId#$qid"
-            val cached = annotateCache[key]
-            if (cached != null) return cached
-            val cnt = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
-            if (text.isNotBlank() && cnt < 4 && !annotating.containsKey(key)) {
-                annotating[key] = true
-                autoNextScope.launch {
-                    val marked = runCatching {
-                        LatexDisplayFormatter.applyMarkers(
-                            text,
-                            ShirohaAiClient.annotateKeyTerms(
-                                context = context,
-                                apiBaseUrl = QuizRepository.aiApiBaseUrl,
-                                apiKey = QuizRepository.aiApiKey,
-                                modelName = QuizRepository.aiModelName,
-                                analysisText = text,
-                                timeoutSeconds = 120
-                            )
-                        )
-                    }.getOrDefault(text)
-                    annotateCache[key] = marked
-                    annotating.remove(key)
-                }
-            }
-            return text
-        }
-        run
-    }
     var draftSaveJob by remember { mutableStateOf<Job?>(null) }
     val singleQuestionAiSessions = remember(QuizRepository.practiceOptionShuffleSeed) {
         mutableStateMapOf<String, SingleQuestionAiSessionState>()
