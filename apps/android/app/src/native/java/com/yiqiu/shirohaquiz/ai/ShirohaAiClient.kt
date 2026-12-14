@@ -603,35 +603,37 @@ object ShirohaAiClient {
                 timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
                 maxTokens = 800
             ).trim()
-            // 第一次解析：按行切，split("|") 取类别与词，只保留原文包含的词
+            // 第一次解析：兼容多种分隔符，只保留原文包含的词
             val words1 = raw.lines()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
-                .filter { it.contains("|") }
-                .map { it.split("|", limit = 2) }
-                .filter { it.size == 2 }
-                .map { Triple(it[0].trim(), it[1].trim(), markerFor(it[0].trim())) }
+                .mapNotNull { parseWordLine(it) }
+                .map { (cat, w) -> Triple(w, cat, markerFor(cat)) }
                 .filter { (w, _, _) -> analysisText.contains(w) }
                 .filter { (w, _, _) -> !listOf("正确答案", "非本题答案", "陈述错误", "掌握要点", "典型原因").any { w.contains(it) } }
                 .take(35)
+            Log.w("AiAnnotate", "raw=${raw.take(200)} parsed=${words1.size}")
             if (words1.size >= 10) words1 else {
-                // 重试一次：prompt 前加「必须给出 20 个以上词组」
+                // 二次兜底：宽松 prompt，只输出词组，每行一个，类别统一按术语
                 val raw2 = requestChatCompletion(
                     apiBaseUrl = apiBaseUrl,
                     apiKey = apiKey,
                     modelName = modelName,
-                    systemPrompt = "必须给出 20 个以上词组。\n" + system,
+                    systemPrompt = "只输出词组，每行一个，不要类别、不要编号、不要标点。\n" + system,
                     userPayload = analysisText,
                     timeoutSeconds = timeoutSeconds.coerceIn(15, 180),
                     maxTokens = 800
                 ).trim()
+                Log.w("AiAnnotate", "raw2=${raw2.take(200)}")
                 val words2 = raw2.lines()
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
-                    .filter { it.contains("|") }
-                    .map { it.split("|", limit = 2) }
-                    .filter { it.size == 2 }
-                    .map { Triple(it[0].trim(), it[1].trim(), markerFor(it[0].trim())) }
+                    .map { s -> s.replace(Regex("^[-*＊•]\\s*"), "") }
+                    .map { s -> s.replace(Regex("^\\d+[.、]\\s*"), "") }
+                    .map { s -> s.replace("`", "").replace("\"", "").replace("'", "") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && it.length in 2..16 }
+                    .map { Triple(it, "术语", "**") }
                     .filter { (w, _, _) -> analysisText.contains(w) }
                     .filter { (w, _, _) -> !listOf("正确答案", "非本题答案", "陈述错误", "掌握要点", "典型原因").any { w.contains(it) } }
                     .take(35)
@@ -647,6 +649,38 @@ object ShirohaAiClient {
         "易混" -> "~~"
         "书本外" -> "++"
         else -> ""
+    }
+
+    /** 类别归一化：常见近义映射到四类，识别不了返回 null。 */
+    private fun normalizeCategory(cat: String): String? = when (cat.trim()) {
+        "术语", "药名", "药物", "药理作用", "靶点", "受体", "离子", "酶", "疾病名", "药物类别" -> "术语"
+        "机制", "作用环节", "机制短语" -> "机制"
+        "易混", "混淆", "对比", "判断词" -> "易混"
+        "书本外", "外部", "补充" -> "书本外"
+        else -> null
+    }
+
+    /** 解析单行「类别 分隔符 词」，兼容 | ｜ : ： tab 全角空格；返回 (类别, 词)。 */
+    private fun parseWordLine(line: String): Pair<String, String>? {
+        var s = line.trim()
+        // 去行首装饰：- * ＊ • 序号 反引号
+        s = s.replace(Regex("^[-*＊•]\\s*"), "")
+        s = s.replace(Regex("^\\d+[.、]\\s*"), "")
+        s = s.replace(Regex("^`(.*)`$") { it.groupValues[1] })
+        s = s.trim()
+        if (s.isEmpty()) return null
+        // 依次尝试分隔符：| ｜ : ： tab 全角空格
+        val seps = listOf("|", "｜", ":", "：", "\t", "　")
+        for (sep in seps) {
+            val parts = s.split(sep, limit = 2)
+            if (parts.size == 2 && parts[0].trim().isNotEmpty() && parts[1].trim().isNotEmpty()) {
+                val cat = normalizeCategory(parts[0])
+                if (cat != null) {
+                    return Pair(cat, parts[1].trim())
+                }
+            }
+        }
+        return null
     }
 
     private fun requestChatCompletion(
