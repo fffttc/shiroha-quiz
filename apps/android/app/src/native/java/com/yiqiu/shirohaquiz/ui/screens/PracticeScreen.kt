@@ -149,18 +149,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlin.math.abs
 
 private val _annotateCache = mutableStateMapOf<String, String>()
 private val _annotating = mutableStateMapOf<String, Boolean>()
+private val annotateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /** 解析区无标记时，仅显示侧自动标注（缓存键 bankId#qid，本次会话只标一次，绝不写库）。标记数<4 才标注。 */
 private fun annotateIfNeeded(
     context: Context,
     text: String,
     bankId: String,
-    qid: String,
-    scope: CoroutineScope
+    qid: String
 ): String {
     val key = "$bankId#$qid"
     val cached = _annotateCache[key]
@@ -168,7 +169,7 @@ private fun annotateIfNeeded(
     val cnt = listOf("**", "__", "~~", "++").map { text.split(it).size - 1 }.sum()
     if (text.isNotBlank() && cnt < 4 && !_annotating.containsKey(key)) {
         _annotating[key] = true
-        scope.launch {
+        annotateScope.launch {
             val marked = runCatching {
                 LatexDisplayFormatter.applyMarkers(
                     text,
@@ -1929,7 +1930,7 @@ private fun SingleQuestionAiAnalysisPanel(
             SingleQuestionAiResultCard(
                 result, question,
                 context = LocalContext.current,
-                annotate = { ctx, txt, bid, qid -> annotateIfNeeded(ctx, txt, bid, qid, autoNextScope) }
+                annotate = annotateIfNeeded
             )
         }
         if (session.messages.isNotEmpty()) {
@@ -2099,7 +2100,7 @@ private fun SingleQuestionAiResultCard(
             val qid = question.id
             Text(
                 text = LatexDisplayFormatter.formatAnnotated(
-                    annotateIfNeeded(LocalContext.current, formatAnalysisForDisplay(result.analysis), bankId, qid, autoNextScope),
+                    annotateIfNeeded(LocalContext.current, formatAnalysisForDisplay(result.analysis), bankId, qid),
                     MaterialTheme.colorScheme.primary,      // **…** 术语/药名
                     MaterialTheme.colorScheme.tertiary,     // __…__ 机制/靶点
                     MaterialTheme.colorScheme.error,        // ~~…~~ 易混易错
@@ -3116,7 +3117,7 @@ fun PracticeScreen(
                 QuizRepository.practiceAutoNextEnabled &&
                 autoNextIndex < practiceQuestions.lastIndex
             ) {
-                autoNextScope.launch {
+                annotateScope.launch {
                     delay(320)
                     if (!showPracticeAnswerSheet &&
                         QuizRepository.practiceIndex == autoNextIndex &&
@@ -3134,7 +3135,7 @@ fun PracticeScreen(
                 QuizRepository.practiceBatchAutoNextEnabled &&
                 autoNextIndex < batchGroupEnd
             ) {
-                autoNextScope.launch {
+                annotateScope.launch {
                     delay(180)
                     if (!showPracticeAnswerSheet &&
                         QuizRepository.practiceIndex == autoNextIndex &&
@@ -3196,7 +3197,7 @@ fun PracticeScreen(
                     if (QuizRepository.practiceUnsubmittedQuestionIndexes().isEmpty()) {
                         isUnsubmittedReviewMode = false
                         isPracticeProgressExpanded = true
-                        autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        annotateScope.launch { screenScrollState.scrollTo(0) }
                     }
                 } else {
                     scheduleInstantAutoNextAfterSubmit(autoNextQuestionId, autoNextIndex, submitted.correct)
@@ -3237,7 +3238,7 @@ fun PracticeScreen(
                 status = MissingAnswerAiReferenceStatus.LOADING,
                 message = "正在获取 AI 临时参考答案…"
             )
-            autoNextScope.launch {
+            annotateScope.launch {
                 val result = runCatching {
                     withContext(Dispatchers.IO) {
                         ShirohaAiClient.analyzeSingleQuestion(
@@ -3319,7 +3320,7 @@ fun PracticeScreen(
 
             val batchSessionIdentity = batchGroupIndexes.mapNotNull(QuizRepository::practiceSessionKeyAt)
             batchMissingAnswerAiRunning = true
-            autoNextScope.launch {
+            annotateScope.launch {
                 val referenceAnswers = mutableMapOf<String, List<String>>()
                 val referenceTexts = mutableMapOf<String, String>()
                 try {
@@ -3473,7 +3474,7 @@ fun PracticeScreen(
                 updateSingleQuestionAiSessionByKey(capturedKey) { state ->
                     state.copy(loadingAction = SingleQuestionAiLoadingAction.ANALYZE, error = null)
                 }
-                autoNextScope.launch {
+                annotateScope.launch {
                     try {
                         val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                         val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
@@ -3531,7 +3532,7 @@ fun PracticeScreen(
                             saveNotice = null
                         )
                     }
-                    autoNextScope.launch {
+                    annotateScope.launch {
                         val requestUserAnswer = effectiveResult?.userAnswer ?: displayedSelection
                         val aiQuestion = practiceQuestionForDisplay(question, displayOptions)
                         val aiUserAnswer = practiceAnswersForDisplay(requestUserAnswer, displayAnswerMap)
@@ -3814,7 +3815,7 @@ fun PracticeScreen(
                                     )
                                     // 选项草稿即时保存（防抖 300ms；退出前会强制同步保存一次）
                                     draftSaveJob?.cancel()
-                                    draftSaveJob = autoNextScope.launch {
+                                    draftSaveJob = annotateScope.launch {
                                         delay(300)
                                         QuizRepository.persistPracticeProgressNow(
                                             scopeKey = QuizRepository.currentPracticeScopeKey(),
@@ -4044,7 +4045,7 @@ fun PracticeScreen(
                         showUnsubmittedCompleteConfirm = false
                         isUnsubmittedReviewMode = false
                         isPracticeProgressExpanded = true
-                        autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        annotateScope.launch { screenScrollState.scrollTo(0) }
                     }
                 )
             }
@@ -4105,7 +4106,7 @@ fun PracticeScreen(
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
                     ?: "暂无解析"
-                val displayText = annotateIfNeeded(LocalContext.current, analysisRaw, bankId, qid, autoNextScope)
+                val displayText = annotateIfNeeded(LocalContext.current, analysisRaw, bankId, qid)
                 // 解析可能很长（尤其带 5 段 AI 补解析），限高+内部滚动，
                 // 避免底部口诀/按钮被挤出屏幕；解析在自己区域滑动，页面仍可整体滚。
                 Box(
@@ -4301,7 +4302,7 @@ fun PracticeScreen(
                         QuizRepository.goToPracticeQuestion(index)
                         QuizRepository.savePracticeProgressIndexSync(QuizRepository.practiceIndex)
                         showPracticeAnswerSheet = false
-                        autoNextScope.launch { screenScrollState.scrollTo(0) }
+                        annotateScope.launch { screenScrollState.scrollTo(0) }
                     },
                     onDismiss = { showPracticeAnswerSheet = false }
                 )
