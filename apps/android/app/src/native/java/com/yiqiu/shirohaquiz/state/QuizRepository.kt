@@ -6617,8 +6617,8 @@ private var appContext: Context? = null
         if (q.type == QuestionType.SINGLE && B_TYPE_SHARED_ANSWER_REGEX.find(q.question) != null) B_TYPE_SHARED_ANSWER_RANK
         else QUESTION_TYPE_RANK[q.type] ?: 9
 
-    internal fun <T> sortByTypeRank(items: List<T>, questionOf: (T) -> Question): List<T> =
-        items.sortedBy { typeRankOf(questionOf(it)) }
+    internal fun <T> List<T>.sortByTypeRank(questionOf: (T) -> Question): List<T> =
+        sortedBy { typeRankOf(questionOf(it)) }
 
     fun practiceAnsweredCount(): Int = practiceSessionResults.size
 
