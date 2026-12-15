@@ -3404,7 +3404,7 @@ fun PracticeScreen(
         // 按 qid 匹配 session key，避免 currentSessionKey 陈旧闭包导致读不到同一题的重复出现（bankId#qid vs bankId#qid#occ）
         // 使用 remember 缓存，避免每次重组都遍历整个 sessionKeys 列表
         val currentQid = question.id
-        val sessionKey = remember(currentQid, practiceQuestionSessionKeys) {
+        val sessionKey = remember(currentQid) {
             QuizRepository.practiceQuestionSessionKeys
                 .firstOrNull { sk -> sk.split("#").getOrNull(1) == currentQid }
         }
@@ -4172,7 +4172,7 @@ fun PracticeScreen(
                         currentBankAnalysis = practiceAnalysisForDisplay(question.analysis, displayOptions),
                         question = question,
                         onAnalyze = {
-                            if (singleQuestionAiSession.analysis?.analysis.isNotBlank() == true) {
+                            if (singleQuestionAiSession.analysis?.analysis?.isNotBlank() == true) {
                                 showSingleQuestionAiReanalyzeConfirm = true
                             } else {
                                 runSingleQuestionAiAnalysis()
