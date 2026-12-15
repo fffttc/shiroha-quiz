@@ -3401,7 +3401,11 @@ fun PracticeScreen(
             practiceQuestions.isNotEmpty() &&
             if (isBatchPractice) QuizRepository.isAllPracticeBatchGroupsSubmitted() else QuizRepository.practiceAnsweredCount() >= practiceQuestions.size
         val canShowSingleQuestionAiAnalysis = question.type != QuestionType.CLOZE && QuizRepository.aiSingleQuestionAnalysisEnabled && (isReciteMode || effectiveResult != null)
-        val singleQuestionAiSession = singleQuestionAiSessions[currentSessionKey] ?: SingleQuestionAiSessionState()
+        // 按 qid 匹配 session key，避免 currentSessionKey 陈旧闭包导致读不到同一题的重复出现（bankId#qid vs bankId#qid#occ）
+        val currentQid = question.id
+        val sessionKey = QuizRepository.practiceQuestionSessionKeys
+            .firstOrNull { sk -> sk.split("#").getOrNull(1) == currentQid }
+        val singleQuestionAiSession = sessionKey?.let { singleQuestionAiSessions[it] } ?: SingleQuestionAiSessionState()
         var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
         var showSingleQuestionAiSaveConfirm by remember(currentSessionKey) { mutableStateOf(false) }
         val updateSingleQuestionAiSession: ((SingleQuestionAiSessionState) -> SingleQuestionAiSessionState) -> Unit = { transform ->
@@ -3428,16 +3432,8 @@ fun PracticeScreen(
                 when (s) {
                     is AiAnalysisState.Success -> {
                         AiDraftStore.save(context, key, s.analysis.analysis)
-                        if (currentSessionKey != key) {
-                            AiDraftStore.save(context, currentSessionKey, s.analysis.analysis)
-                        }
                         updateSingleQuestionAiSessionByKey(key) {
                             it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
-                        }
-                        if (currentSessionKey != key) {
-                            updateSingleQuestionAiSessionByKey(currentSessionKey) {
-                                it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
-                            }
                         }
                     }
                     is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
