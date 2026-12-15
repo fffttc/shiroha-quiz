@@ -3428,8 +3428,16 @@ fun PracticeScreen(
                 when (s) {
                     is AiAnalysisState.Success -> {
                         AiDraftStore.save(context, key, s.analysis.analysis)
+                        if (currentSessionKey != key) {
+                            AiDraftStore.save(context, currentSessionKey, s.analysis.analysis)
+                        }
                         updateSingleQuestionAiSessionByKey(key) {
                             it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                        }
+                        if (currentSessionKey != key) {
+                            updateSingleQuestionAiSessionByKey(currentSessionKey) {
+                                it.copy(initialAnalysis = s.analysis, analysis = s.analysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                            }
                         }
                     }
                     is AiAnalysisState.Failed -> updateSingleQuestionAiSessionByKey(key) {
@@ -3449,6 +3457,7 @@ fun PracticeScreen(
             val key = currentSessionKey
             val existing = singleQuestionAiSessions[key]
             if (existing == null || existing.analysis?.analysis.isNullOrBlank()) {
+                // 优先读当前 sessionKey；若为空且当前是重复题，再按 qid 匹配的 key 读一次
                 AiDraftStore.load(context, key)?.let { draft ->
                     val qid = key.split("#").getOrNull(1) ?: return@let
                     val draftAnalysis = AiSingleQuestionAnalysis(
@@ -3463,6 +3472,28 @@ fun PracticeScreen(
                     updateSingleQuestionAiSessionByKey(key) {
                         it.copy(initialAnalysis = draftAnalysis, analysis = draftAnalysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
                     }
+                } ?: run {
+                    QuizRepository.practiceQuestionSessionKeys
+                        .firstOrNull { sk -> sk.split("#").getOrNull(1) == key.split("#").getOrNull(1) }
+                        ?.let { fallbackKey ->
+                            if (fallbackKey != key) {
+                                AiDraftStore.load(context, fallbackKey)?.let { draft ->
+                                    val qid = fallbackKey.split("#").getOrNull(1) ?: return@let
+                                    val draftAnalysis = AiSingleQuestionAnalysis(
+                                        questionId = qid,
+                                        suggestedAnswer = "",
+                                        matchesLocalAnswer = null,
+                                        analysis = draft,
+                                        confidence = "",
+                                        needsReview = false,
+                                        warning = ""
+                                    )
+                                    updateSingleQuestionAiSessionByKey(key) {
+                                        it.copy(initialAnalysis = draftAnalysis, analysis = draftAnalysis, messages = emptyList(), followUpExpanded = false, followUpText = "", loadingAction = null, error = null, saveNotice = null)
+                                    }
+                                }
+                            }
+                        }
                 }
             }
         }
