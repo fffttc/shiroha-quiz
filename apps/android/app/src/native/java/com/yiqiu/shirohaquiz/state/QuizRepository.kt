@@ -1630,10 +1630,10 @@ private var appContext: Context? = null
         // 按题型稳定排序：两种模式都分组（单选→判断→多选），顺序模式组内保持原序、随机模式组内随机
         val sortedSelectedItems = if (shouldRandomize) {
             // 随机模式：先打乱再按 typeRank 稳定排序（组内随机、组间有序）
-            sortByTypeRank(selectedItems.shuffled()) { it.question }
+            selectedItems.shuffled().sortByTypeRank { it.question }
         } else {
             // 顺序模式：直接按 typeRank 稳定排序（组内保持 JSON 数组原顺序）
-            sortByTypeRank(selectedItems) { it.question }
+            selectedItems.sortByTypeRank { it.question }
         }
         practiceQuestions = sortedSelectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(sortedSelectedItems)
