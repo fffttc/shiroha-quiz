@@ -3560,8 +3560,14 @@ private var appContext: Context? = null
     /** 将错题重练前的会话快照恢复为当前会话（当前版本无 UI 入口自动恢复，由后续迭代接入）。 */
     internal fun restorePreviousPracticeSession(): Boolean {
         _retainedPracticeSession?.let { snap ->
-            practiceQuestions = snap.questions.toMutableList()
-            practiceIndex = snap.index
+            val currentId = snap.questions.getOrNull(snap.index)?.id
+            practiceQuestions = snap.questions.toMutableList().sortByTypeRank { it }
+            if (currentId != null) {
+                val newIndex = practiceQuestions.indexOfFirst { it.id == currentId }
+                if (newIndex >= 0) practiceIndex = newIndex
+            } else {
+                practiceIndex = snap.index
+            }
             practiceAnswerResults.clear(); practiceAnswerResults.putAll(snap.answers)
             practiceDraftAnswers.clear(); practiceDraftAnswers.putAll(snap.drafts)
             practiceSessionResults.clear(); practiceSessionResults.putAll(snap.sessionResults)
@@ -6256,12 +6262,19 @@ private var appContext: Context? = null
                     savedCount < 0 || savedCount == currentPool.size
                 }
                 if (scopeMatches && hashOrLegacyOk) {
-                    // 恢复 index（夹到当前池有效范围）
-                    val poolSize = hashSourceQuestions.size
-                    practiceIndex = savedIndex.coerceIn(0, (poolSize - 1).coerceAtLeast(0))
+                    val currentId = hashSourceQuestions.getOrNull(savedIndex)?.id
+                    // 按题型分组排序（单选→判断→多选），组内保持原顺序
+                    practiceQuestions = hashSourceQuestions.toMutableList().sortByTypeRank { it }
+                    // 排序后按原来的 questionId 重定位当前题，避免跳题
+                    if (currentId != null) {
+                        val newIndex = practiceQuestions.indexOfFirst { it.id == currentId }
+                        if (newIndex >= 0) practiceIndex = newIndex
+                    } else {
+                        val poolSize = hashSourceQuestions.size
+                        practiceIndex = savedIndex.coerceIn(0, (poolSize - 1).coerceAtLeast(0))
+                    }
                     // 恢复题目队列与 sessionKeys（供 currentPracticeQuestion 使用）
                     // 用存下来的题目顺序原样接回，保证 index 指向当初那道题。
-                    practiceQuestions = hashSourceQuestions.toMutableList()
                     practiceQuestionSessionKeys = if (savedQuestions.isNotEmpty()) {
                         val savedKeys = buildList<String> {
                             val arr = root.optJSONArray("sessionKeys") ?: JSONArray()
