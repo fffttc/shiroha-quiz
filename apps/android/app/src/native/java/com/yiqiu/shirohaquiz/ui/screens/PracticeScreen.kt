@@ -1,6 +1,7 @@
 package com.yiqiu.shirohaquiz.ui.screens
 
 import android.content.Context
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
@@ -2046,8 +2047,10 @@ private fun SingleQuestionAiResultCard(
             ) {
                 val subject = question.subject ?: ""
                 val category = question.category ?: ""
-                val bankName = QuizRepository.activeBank()?.name ?: ""
-                val sourceText = listOf(subject, category, bankName).filter { it.isNotBlank() }.joinToString(" ")
+                val bank = QuizRepository.activeBank()
+                val bankName = bank?.name ?: ""
+                val bookName = bank?.bookName ?: ""
+                val sourceText = listOf(subject, category, bankName, bookName).filter { it.isNotBlank() }.joinToString(" ")
                 val (legendTerm, legendMech) = when {
                     sourceText.contains("药理") || sourceText.contains("药") -> "术语/药名" to "机制/靶点"
                     sourceText.contains("有机") -> "术语/化合物" to "机理/条件"
@@ -4105,7 +4108,8 @@ fun PracticeScreen(
                 val analysisRaw = question.analysis.takeIf { it.isNotBlank() }
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
-                    ?: "暂无解析"
+                    ?: singleQuestionAiSession.error?.takeIf { it.isNotBlank() } ?: "暂无解析"
+                Log.w("AiAnalyze", "empty result qid=$qid error=${singleQuestionAiSession.error.isNullOrBlank() ? "none" : singleQuestionAiSession.error}")
                 val displayText = annotateIfNeeded(LocalContext.current, analysisRaw, bankId, qid)
                 // 解析可能很长（尤其带 5 段 AI 补解析），限高+内部滚动，
                 // 避免底部口诀/按钮被挤出屏幕；解析在自己区域滑动，页面仍可整体滚。
