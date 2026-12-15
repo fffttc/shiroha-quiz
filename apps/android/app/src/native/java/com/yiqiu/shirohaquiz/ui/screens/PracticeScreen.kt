@@ -4109,7 +4109,8 @@ fun PracticeScreen(
                         ?.let { practiceAnalysisForDisplay(it, displayOptions) }
                         ?.let(::formatAnalysisForDisplay)
                     ?: singleQuestionAiSession.error?.takeIf { it.isNotBlank() } ?: "暂无解析"
-                Log.w("AiAnalyze", "empty result qid=$qid error=${singleQuestionAiSession.error.isNullOrBlank() ? "none" : singleQuestionAiSession.error}")
+                val errorText = singleQuestionAiSession.error?.takeIf { it.isNotBlank() } ?: "none"
+                Log.w("AiAnalyze", "empty result qid=$qid error=$errorText")
                 val displayText = annotateIfNeeded(LocalContext.current, analysisRaw, bankId, qid)
                 // 解析可能很长（尤其带 5 段 AI 补解析），限高+内部滚动，
                 // 避免底部口诀/按钮被挤出屏幕；解析在自己区域滑动，页面仍可整体滚。
