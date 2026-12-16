@@ -1630,10 +1630,10 @@ private var appContext: Context? = null
         // 按题型稳定排序：两种模式都分组（单选→判断→多选），顺序模式组内保持原序、随机模式组内随机
         val sortedSelectedItems = if (shouldRandomize) {
             // 随机模式：先打乱再按 typeRank 稳定排序（组内随机、组间有序）
-            selectedItems.shuffled().sortByTypeRank { it.question }
+            sortByTypeRank(selectedItems.shuffled()) { it.question }
         } else {
             // 顺序模式：直接按 typeRank 稳定排序（组内保持 JSON 数组原顺序）
-            selectedItems.sortByTypeRank { it.question }
+            sortByTypeRank(selectedItems) { it.question }
         }
         practiceQuestions = sortedSelectedItems.map { it.question }
         practiceQuestionSessionKeys = buildPracticeSessionKeys(sortedSelectedItems)
@@ -3561,7 +3561,7 @@ private var appContext: Context? = null
     internal fun restorePreviousPracticeSession(): Boolean {
         _retainedPracticeSession?.let { snap ->
             val currentId = snap.questions.getOrNull(snap.index)?.id
-            practiceQuestions = snap.questions.toMutableList().sortByTypeRank { it }
+            practiceQuestions = sortByTypeRank(snap.questions.toMutableList()) { it }
             if (currentId != null) {
                 val newIndex = practiceQuestions.indexOfFirst { it.id == currentId }
                 if (newIndex >= 0) practiceIndex = newIndex
@@ -6264,7 +6264,7 @@ private var appContext: Context? = null
                 if (scopeMatches && hashOrLegacyOk) {
                     val currentId = hashSourceQuestions.getOrNull(savedIndex)?.id
                     // 按题型分组排序（单选→判断→多选），组内保持原顺序
-                    practiceQuestions = hashSourceQuestions.toMutableList().sortByTypeRank { it }
+                    practiceQuestions = sortByTypeRank(hashSourceQuestions.toMutableList()) { it }
                     // 排序后按原来的 questionId 重定位当前题，避免跳题
                     if (currentId != null) {
                         val newIndex = practiceQuestions.indexOfFirst { it.id == currentId }
@@ -6617,8 +6617,8 @@ private var appContext: Context? = null
         if (q.type == QuestionType.SINGLE && B_TYPE_SHARED_ANSWER_REGEX.find(q.question) != null) B_TYPE_SHARED_ANSWER_RANK
         else QUESTION_TYPE_RANK[q.type] ?: 9
 
-    internal fun <T> List<T>.sortByTypeRank(questionOf: (T) -> Question): List<T> =
-        sortedBy { typeRankOf(questionOf(it)) }
+    internal fun <T> sortByTypeRank(items: List<T>, questionOf: (T) -> Question): List<T> =
+        items.sortedBy { typeRankOf(questionOf(it)) }
 
     fun practiceAnsweredCount(): Int = practiceSessionResults.size
 

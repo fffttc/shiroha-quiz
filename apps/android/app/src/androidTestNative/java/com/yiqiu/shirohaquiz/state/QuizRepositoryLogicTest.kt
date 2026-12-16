@@ -123,7 +123,7 @@ class QuizRepositoryLogicTest {
         val multi = Question(id = "q3", number = "3", type = QuestionType.MULTIPLE, question = "多选题干", options = emptyList(), answer = listOf("A", "B"))
 
         val input = listOf(multi, single, bType)
-        val sorted = input.sortByTypeRank { it }
+        val sorted = QuizRepository.sortByTypeRank(input) { it }
 
         assertEquals(QuestionType.SINGLE, sorted[0].type)
         assertEquals("q1", sorted[0].id)
