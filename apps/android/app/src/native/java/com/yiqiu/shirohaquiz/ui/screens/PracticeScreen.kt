@@ -3408,7 +3408,7 @@ fun PracticeScreen(
         // 按 qid 匹配 session key，避免 currentSessionKey 陈旧闭包导致读不到同一题的重复出现（bankId#qid vs bankId#qid#occ）
         // 使用 remember 缓存，避免每次重组都遍历整个 sessionKeys 列表
         val currentQid = question.id
-        val sessionKey = remember(currentQid, practiceQuestionSessionKeys) {
+        val sessionKey = remember(currentQid, QuizRepository.practiceQuestionSessionKeys) {
             resolveSessionKey(QuizRepository.practiceQuestionSessionKeys, currentQid)
         }
         val singleQuestionAiSession = sessionKey?.let { singleQuestionAiSessions[it] } ?: SingleQuestionAiSessionState()
@@ -3500,7 +3500,7 @@ fun PracticeScreen(
             }
         }
         val runSingleQuestionAiAnalysis: () -> Unit = {
-            val capturedKey = resolveSessionKey(practiceQuestionSessionKeys, question.id) ?: currentSessionKey
+            val capturedKey = resolveSessionKey(QuizRepository.practiceQuestionSessionKeys, question.id) ?: currentSessionKey
             val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
             if (!QuizRepository.isAiConfigured()) {
                 updateSingleQuestionAiSessionByKey(capturedKey) { state ->
