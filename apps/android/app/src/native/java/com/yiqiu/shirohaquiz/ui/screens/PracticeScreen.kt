@@ -157,6 +157,10 @@ private val _annotateCache = mutableStateMapOf<String, String>()
 private val _annotating = mutableStateMapOf<String, Boolean>()
 private val annotateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+/** 按 qid 匹配 session key，避免 currentSessionKey 陈旧闭包导致读不到同一题的重复出现（bankId#qid vs bankId#qid#occ）。 */
+private fun resolveSessionKey(keys: List<String>, qid: String): String? =
+    keys.firstOrNull { sk -> sk.split("#").getOrNull(1) == qid }
+
 /** 解析区无标记时，仅显示侧自动标注（缓存键 bankId#qid，本次会话只标一次，绝不写库）。标记数<4 才标注。 */
 private fun annotateIfNeeded(
     context: Context,
@@ -3404,9 +3408,8 @@ fun PracticeScreen(
         // 按 qid 匹配 session key，避免 currentSessionKey 陈旧闭包导致读不到同一题的重复出现（bankId#qid vs bankId#qid#occ）
         // 使用 remember 缓存，避免每次重组都遍历整个 sessionKeys 列表
         val currentQid = question.id
-        val sessionKey = remember(currentQid) {
-            QuizRepository.practiceQuestionSessionKeys
-                .firstOrNull { sk -> sk.split("#").getOrNull(1) == currentQid }
+        val sessionKey = remember(currentQid, practiceQuestionSessionKeys) {
+            resolveSessionKey(QuizRepository.practiceQuestionSessionKeys, currentQid)
         }
         val singleQuestionAiSession = sessionKey?.let { singleQuestionAiSessions[it] } ?: SingleQuestionAiSessionState()
         var showSingleQuestionAiReanalyzeConfirm by remember(currentSessionKey) { mutableStateOf(false) }
@@ -3497,7 +3500,7 @@ fun PracticeScreen(
             }
         }
         val runSingleQuestionAiAnalysis: () -> Unit = {
-            val capturedKey = sessionKey
+            val capturedKey = resolveSessionKey(practiceQuestionSessionKeys, question.id) ?: currentSessionKey
             val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
             if (!QuizRepository.isAiConfigured()) {
                 updateSingleQuestionAiSessionByKey(capturedKey) { state ->
