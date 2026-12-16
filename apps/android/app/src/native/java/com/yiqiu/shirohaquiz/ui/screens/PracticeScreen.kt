@@ -3497,7 +3497,7 @@ fun PracticeScreen(
             }
         }
         val runSingleQuestionAiAnalysis: () -> Unit = {
-            val capturedKey = currentSessionKey
+            val capturedKey = sessionKey
             val currentAiState = singleQuestionAiSessions[capturedKey] ?: SingleQuestionAiSessionState()
             if (!QuizRepository.isAiConfigured()) {
                 updateSingleQuestionAiSessionByKey(capturedKey) { state ->
